@@ -122,6 +122,11 @@ foreach ([$reader, $operator] as $account) {
   check($catalog->detail(Node::load($publicId)->uuid(), $account)['shared'], 'Shared catalog label missing.');
   check(($catalog->detail($privateUuid, $account) !== NULL) === $expected, 'Catalog bypassed source policy.');
   check($catalog->summary($account)['shared'] === ($expected ? 4 : 3), 'Shared summary bypassed source policy.');
+  $shared = $catalog->listing($account, 0, 'Guide', 'shared')['items'];
+  check(count($shared) === ($expected ? 4 : 3) && !in_array(FALSE, array_column($shared, 'shared'), TRUE),
+    'Filtered catalog bypassed source policy.');
+  check(!$catalog->listing($account, 0, 'Guide', 'personal')['items'], 'Shared documents appeared in personal results.');
+  check(($catalog->download($privateUuid, 'body', $account) !== NULL) === $expected, 'Text export bypassed source policy.');
   $ids = Drupal::entityQuery('node')->accessCheck(TRUE)->condition('type', 'xinshi_knowledge')->execute();
   check(in_array($privateId, array_map('intval', $ids), TRUE) === $expected, 'Entity query exposed private node.');
   $hits = $documents->search('Quasarengine', 'en', ['xinshi_knowledge'], 0, $account)['matches'];

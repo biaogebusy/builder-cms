@@ -51,3 +51,16 @@ xinshi_knowledge.catalog_detail:
   options:
     _auth: ['oauth2', 'cookie']
     no_cache: TRUE
+xinshi_knowledge.catalog_download:
+  path: '/api/v3/knowledge/{uuid}/download/{document}'
+  defaults:
+    _controller: '\Drupal\xinshi_knowledge\Controller\KnowledgeCatalogController::download'
+  requirements:
+    _permission: 'view xinshi knowledge'
+    _user_is_logged_in: 'TRUE'
+    uuid: '[0-9a-fA-F-]{36}'
+    document: 'body|[0-9a-fA-F-]{36}'
+  methods: [GET]
+  options:
+    _auth: ['oauth2', 'cookie']
+    no_cache: TRUE

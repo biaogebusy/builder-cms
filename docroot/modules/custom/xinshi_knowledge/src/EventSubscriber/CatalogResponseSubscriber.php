@@ -13,7 +13,7 @@ final class CatalogResponseSubscriber implements EventSubscriberInterface {
 
   public function onResponse(ResponseEvent $event): void {
     $path = $event->getRequest()->getPathInfo();
-    if (preg_match('@^/(?:[a-z-]+/)?api/v3/knowledge(?:/[^/]+)?$@D', $path)) {
+    if (preg_match('@^/(?:[a-z-]+/)?api/v3/knowledge(?:/|$)@', $path)) {
       $event->getResponse()->headers->set('Cache-Control', 'private, no-store, max-age=0');
     }
   }

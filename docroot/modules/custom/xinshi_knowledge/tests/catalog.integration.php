@@ -52,6 +52,7 @@ $media = Media::create(['bundle' => Knowledge::MEDIA, 'name' => 'catalog.txt',
   'uid' => $editor->id(), 'status' => 1, Knowledge::FILE => ['target_id' => $file->id()]]);
 $media->save();
 $node = Node::create(['type' => Knowledge::NODE, 'title' => 'Catalog fixture',
+  'body' => ['value' => 'Catalog body with <literal> & Unicode 资料.', 'format' => 'plain_text'],
   'uid' => $editor->id(), 'status' => 1, Knowledge::ATTACHMENTS => [['target_id' => $media->id()]]]);
 $node->save();
 $catalog = Drupal::service('xinshi_knowledge.catalog');
@@ -80,18 +81,26 @@ foreach ([['node', 'title'], ['node', Knowledge::ATTACHMENTS], ['media', 'name']
   $row = $catalog->detail($node->uuid(), $editor);
   if ($field === ['node', 'title']) {
     check($row === NULL, 'Hidden title escaped.');
+    check($catalog->download($node->uuid(), 'body', $editor) === NULL, 'Hidden title permitted a body download.');
   }
   elseif (in_array($field, [['node', 'uid'], ['user', 'name']], TRUE)) {
     check($row['owner'] === NULL, 'Hidden owner escaped.');
   }
   else {
     check($row['restricted'] && !$row['attachments'], 'Hidden attachment escaped.');
+    check($catalog->download($node->uuid(), $media->uuid(), $editor) === NULL, 'Hidden attachment downloaded.');
+    check($catalog->listing($editor, 0, '.txt')['items'] === [], 'Hidden attachment matched a search.');
   }
 }
+Drupal::state()->set('knowledge_test.denied_field', ['node', 'body']);
+clearAccess();
+check(!$catalog->detail($node->uuid(), $editor)['hasBody'] &&
+  $catalog->download($node->uuid(), 'body', $editor) === NULL, 'Hidden body was exportable.');
 Drupal::state()->delete('knowledge_test.denied_field');
 Drupal::state()->set('knowledge_test.denied_file', $uri);
 clearAccess();
 check(!$catalog->detail($node->uuid(), $editor)['attachments'], 'Private download veto bypassed.');
+check($catalog->download($node->uuid(), $media->uuid(), $editor) === NULL, 'Download ignored a private file veto.');
 Drupal::state()->delete('knowledge_test.denied_file');
 Drupal::state()->set('knowledge_test.denied_node', (string) $node->id());
 clearAccess();
@@ -137,6 +146,14 @@ for ($i = 0; $i < 22; $i++) {
 }
 $page = $catalog->listing($editor);
 check(count($page['items']) === 20 && $page['next'] !== NULL, 'Catalog page is not bounded.');
+$matches = $catalog->listing($editor, 0, 'eXt EnTrY', 'personal');
+$remaining = $catalog->listing($editor, $matches['next'], 'eXt EnTrY', 'personal');
+check(count($matches['items']) === 20 && count($remaining['items']) === 2 && $remaining['next'] === NULL &&
+  count(array_unique(array_column([...$matches['items'], ...$remaining['items']], 'id'))) === 22, 'Filtered cursor lost or duplicated matches.');
+check(array_column($catalog->listing($editor, 0, 'OG.TXT')['items'], 'id') === [$node->uuid()], 'Older attachment did not match.');
+check($catalog->listing($editor, 0, '%')['items'] === [], 'Search wildcard was not treated literally.');
+check($catalog->listing($editor, 0, 'Hidden')['items'] === [], 'Search returned another owner.');
+check($catalog->listing($editor, 0, '', 'shared') === ['items' => [], 'next' => NULL], 'Shared filter without sync returned rows.');
 $next = $catalog->listing($editor, $page['next']);
 check(count($next['items']) === 3 && $next['next'] === NULL, 'Catalog lost entries.');
 check(!array_intersect(array_column($page['items'], 'id'), array_column($next['items'], 'id')), 'Duplicate pagination entries.');

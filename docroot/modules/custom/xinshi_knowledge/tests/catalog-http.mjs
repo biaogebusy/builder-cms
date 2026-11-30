@@ -29,6 +29,13 @@ try {
   const bad = await context.get('/api/v3/knowledge?before[]=1');
   check(bad.status() === 400, 'Malformed cursor accepted');
   privateResponse(bad);
+  for (const query of ['q[]=1', 'scope=other', 'q=' + 'x'.repeat(201)]) {
+    check((await context.get('/api/v3/knowledge?' + query)).status() === 400, 'Invalid filter accepted');
+  }
+  const bodyDownload = await context.get('/api/v3/knowledge/' + fixture.id + '/download/body');
+  check(bodyDownload.ok() && (await bodyDownload.text()) === 'Catalog body with <literal> & Unicode 资料.',
+    'Text export changed the document content');
+  privateResponse(bodyDownload);
   const detail = await context.get('/api/v3/knowledge/' + fixture.id);
   check((await detail.json()).owner === 'catalog-editor', 'HTTP owner missing');
   const missing = await context.get('/api/v3/knowledge/00000000-0000-4000-8000-000000000000');
@@ -60,6 +67,15 @@ try {
   const status = await context.get('/api/v3/knowledge/' + node.id);
   const row = await status.json();
   check(row.owner === 'catalog-editor' && row.attachments[0].status === 'pending' && row.attachments[0].name === '产品资料.txt', 'Upload owner or queued state incorrect');
+  const downloadPath = '/api/v3/knowledge/' + node.id + '/download/' + media.id;
+  const original = await context.get(downloadPath);
+  check(original.ok() && (await original.text()) === 'HTTP upload acceptance fixture', 'Original bytes changed');
+  check(original.headers()['content-disposition'].includes(encodeURIComponent('产品资料.txt')) &&
+    row.attachments[0].downloadName === '产品资料.txt', 'Original filename missing');
+  privateResponse(original);
+  const unrelated = await context.get('/api/v3/knowledge/' + fixture.id + '/download/' + media.id);
+  check(unrelated.status() === 404, 'Unrelated attachment downloaded');
+  privateResponse(unrelated);
   const peer = await request.newContext({ baseURL });
   try {
     const login = await peer.post('/user/login?_format=json', {
@@ -68,7 +84,7 @@ try {
     check(login.ok(), 'Peer login failed');
     const listed = await peer.get('/api/v3/knowledge');
     check(!(await listed.json()).items.some(item => item.id === node.id), 'Peer catalog leaked upload');
-    for (const path of ['/api/v3/knowledge/' + node.id,
+    for (const path of [downloadPath, '/api/v3/knowledge/' + fixture.id + '/download/body', '/api/v3/knowledge/' + node.id,
       '/api/v1/node/xinshi_knowledge/' + node.id,
       '/api/v1/media/xinshi_knowledge_document/' + media.id,
       '/system/files/xinshi-knowledge/catalog.txt']) {
