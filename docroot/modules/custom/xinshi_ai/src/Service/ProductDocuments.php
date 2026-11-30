@@ -48,7 +48,10 @@ class ProductDocuments {
     if (!$this->account->isAuthenticated() || !$settings['mcp']['product_documents']['enabled'] || !$this->contentTypes()) {
       return [];
     }
-    return array_values(array_diff(['search_product_documents', 'get_product_document'], $settings['tools']['disabled']));
+    $names = array_values(array_diff(['search_product_documents', 'get_product_document',
+      'verify_product_documents'], $settings['tools']['disabled']));
+    return in_array('get_product_document', $names, TRUE) ? $names
+      : array_values(array_diff($names, ['verify_product_documents']));
   }
 
   public function call(string $name, array $arguments): array {
@@ -56,7 +59,9 @@ class ProductDocuments {
       throw new \DomainException('disabled');
     }
     $search = $name === 'search_product_documents';
-    $allowed = $search ? ['query', 'page', 'language'] : ['id', 'offset', 'revision', 'snapshot', 'language'];
+    $verify = $name === 'verify_product_documents';
+    $allowed = $verify ? ['references', 'language']
+      : ($search ? ['query', 'page', 'language'] : ['id', 'offset', 'revision', 'snapshot', 'language']);
     if (array_diff(array_keys($arguments), $allowed)) {
       throw new \InvalidArgumentException('invalid_input');
     }
@@ -64,7 +69,8 @@ class ProductDocuments {
     if (!is_string($language) || !$this->languageManager->getLanguage($language)) {
       throw new \InvalidArgumentException('invalid_input');
     }
-    return $search ? $this->search($arguments, $language) : $this->read($arguments, $language);
+    return $verify ? $this->verify($arguments, $language)
+      : ($search ? $this->search($arguments, $language) : $this->read($arguments, $language));
   }
 
   private function settings(): array {
@@ -122,6 +128,59 @@ class ProductDocuments {
         ($offset > 0 && ($revision === NULL || ($this->documentIndex && $snapshot === NULL)))) {
       throw new \InvalidArgumentException('invalid_input');
     }
+    $source = $this->source($id, $language, $revision, $snapshot);
+    $length = mb_strlen($source['content']);
+    if ($offset > $length) {
+      throw new \InvalidArgumentException('invalid_input');
+    }
+    return [
+      'document' => $this->metadata($source['node']) + (isset($source['snapshot']) ? ['snapshot' => $source['snapshot']] : []),
+      'content' => mb_substr($source['content'], $offset, self::CHUNK_LENGTH),
+      'offset' => $offset, 'totalCharacters' => $length,
+      'nextOffset' => $offset + self::CHUNK_LENGTH < $length ? $offset + self::CHUNK_LENGTH : NULL,
+    ];
+  }
+
+  /** Verify every dependency before returning a body-free authorization result. */
+  private function verify(array $arguments, string $language): array {
+    $references = $arguments['references'] ?? NULL;
+    if (!is_array($references) || !array_is_list($references) || count($references) < 1 || count($references) > 16) {
+      throw new \InvalidArgumentException('invalid_input');
+    }
+    $ids = [];
+    // Validate the whole batch before querying any source, including later entries.
+    foreach ($references as $reference) {
+      if (!is_array($reference) || array_diff(array_keys($reference), ['id', 'revision', 'snapshot', 'totalCharacters']) ||
+          !is_string($reference['id'] ?? NULL) ||
+          !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $reference['id']) ||
+          !is_string($reference['revision'] ?? NULL) || !preg_match('/^\d{1,32}$/', $reference['revision']) ||
+          !is_int($reference['totalCharacters'] ?? NULL) || $reference['totalCharacters'] < 0 || $reference['totalCharacters'] > 10000000 ||
+          (array_key_exists('snapshot', $reference) && (!is_string($reference['snapshot']) ||
+            !preg_match('/^[a-f0-9]{64}$/', $reference['snapshot']))) || isset($ids[strtolower($reference['id'])])) {
+        throw new \InvalidArgumentException('invalid_input');
+      }
+      $ids[strtolower($reference['id'])] = TRUE;
+    }
+    $verified = [];
+    foreach ($references as $reference) {
+      $source = $this->source($reference['id'], $language, $reference['revision'], $reference['snapshot'] ?? NULL);
+      $current = ['id' => $source['node']->uuid(), 'revision' => (string) $source['node']->getRevisionId(),
+        'totalCharacters' => mb_strlen($source['content'])] +
+        (isset($source['snapshot']) ? ['snapshot' => $source['snapshot']] : []);
+      if ($current['id'] !== $reference['id'] || $current['revision'] !== $reference['revision'] ||
+          $current['totalCharacters'] !== $reference['totalCharacters'] ||
+          array_key_exists('snapshot', $current) !== array_key_exists('snapshot', $reference) ||
+          ($current['snapshot'] ?? NULL) !== ($reference['snapshot'] ?? NULL)) {
+        throw new \DomainException('changed');
+      }
+      $verified[] = $current;
+      unset($source);
+    }
+    return ['references' => $verified];
+  }
+
+  /** Share the original entity, field, attachment and snapshot checks with both readers. */
+  private function source(string $id, string $language, ?string $revision, ?string $snapshot): array {
     $nodes = $this->entityTypeManager->getStorage('node')->loadByProperties([
       'uuid' => $id, 'type' => $this->contentTypes(),
     ]);
@@ -137,17 +196,8 @@ class ProductDocuments {
     if ($snapshot !== NULL && (!$source || !hash_equals($source['snapshot'], $snapshot))) {
       throw new \DomainException('changed');
     }
-    $body = $source['content'] ?? $this->body($translation);
-    $length = mb_strlen($body);
-    if ($offset > $length) {
-      throw new \InvalidArgumentException('invalid_input');
-    }
-    return [
-      'document' => $this->metadata($translation) + ($source ? ['snapshot' => $source['snapshot']] : []),
-      'content' => mb_substr($body, $offset, self::CHUNK_LENGTH),
-      'offset' => $offset, 'totalCharacters' => $length,
-      'nextOffset' => $offset + self::CHUNK_LENGTH < $length ? $offset + self::CHUNK_LENGTH : NULL,
-    ];
+    return ['node' => $translation, 'content' => $source['content'] ?? $this->body($translation)] +
+      ($source ? ['snapshot' => $source['snapshot']] : []);
   }
 
   private function accessibleTranslation(NodeInterface $node, string $language): ?NodeInterface {

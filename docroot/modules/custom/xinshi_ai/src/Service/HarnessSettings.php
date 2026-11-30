@@ -49,6 +49,7 @@ final class HarnessSettings {
     'product_documents' => ['label' => '产品资料（MCP）', 'tools' => [
       'search_product_documents' => '搜索产品资料',
       'get_product_document' => '读取产品资料正文',
+      'verify_product_documents' => '核验资料来源',
     ]],
     'analytics' => ['label' => '数量统计（可选）', 'tools' => [
       'list_analytics_datasets' => '可用统计数据集',

@@ -143,6 +143,16 @@ $contextBefore = $cache->getContext('view');
 $firstRead = $mcp->call('get_product_document', ['id' => $privateUuid, 'language' => 'en']);
 check(str_contains($firstRead['content'], 'Quasarengine'), 'MCP authorized read failed.');
 check($firstRead['document']['sourceUrl'] === $manifest['documents'][1]['url'], 'MCP lost the imported source URL.');
+$publicRead = $mcp->call('get_product_document', ['id' => Node::load($publicId)->uuid(), 'language' => 'en']);
+$batch = ['language' => 'en', 'references' => array_map(fn($read) => [
+  'id' => $read['document']['id'], 'revision' => $read['document']['revisionId'],
+  'totalCharacters' => $read['totalCharacters'], 'snapshot' => $read['document']['snapshot'],
+], [$publicRead, $firstRead])];
+check($mcp->call('verify_product_documents', $batch) === ['references' => $batch['references']],
+  'Batch verification lost a same-source dependency or returned source text.');
+$missingSnapshot = $batch;
+unset($missingSnapshot['references'][1]['snapshot']);
+rejects(fn() => $mcp->call('verify_product_documents', $missingSnapshot), 'changed');
 $withoutSources = new \Drupal\xinshi_ai\Service\ProductDocuments(Drupal::configFactory(), Drupal::entityTypeManager(),
   Drupal::service('entity_field.manager'), Drupal::currentUser(), Drupal::languageManager(), $documents);
 $legacyRead = $withoutSources->call('get_product_document', ['id' => $privateUuid, 'language' => 'en']);
@@ -154,6 +164,7 @@ resetAccess();
 check($contextBefore !== $cache->getContext('view'), 'Policy change did not change query cache context.');
 check(Drupal::service('xinshi_knowledge_sync.access')->originalUrl(Node::load($privateId), $operator) === NULL, 'Revoked reader retained the original URL.');
 rejects(fn() => $documents->content(Node::load($privateId), $operator), 'not_found');
+rejects(fn() => $mcp->call('verify_product_documents', $batch), 'not_found');
 rejects(fn() => $mcp->call('get_product_document', ['id' => $privateUuid, 'language' => 'en',
   'offset' => 1, 'revision' => $firstRead['document']['revisionId'], 'snapshot' => $firstRead['document']['snapshot']]), 'not_found');
 check(!in_array($privateUuid, array_column($mcp->call('search_product_documents', ['query' => 'Quasarengine', 'language' => 'en'])['documents'], 'id'), TRUE), 'MCP search leaked revoked document.');

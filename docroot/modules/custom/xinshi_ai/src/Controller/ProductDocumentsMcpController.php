@@ -12,7 +12,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/** Stateless, authenticated Streamable HTTP endpoint for two read-only tools. */
+/** Stateless, authenticated Streamable HTTP endpoint for read-only document tools. */
 final class ProductDocumentsMcpController extends ControllerBase {
 
   private const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -99,7 +99,7 @@ final class ProductDocumentsMcpController extends ControllerBase {
       case 'tools/call':
         $name = $params['name'] ?? NULL;
         $arguments = $params['arguments'] ?? [];
-        if (!in_array($name, ['search_product_documents', 'get_product_document'], TRUE) ||
+        if (!in_array($name, ['search_product_documents', 'get_product_document', 'verify_product_documents'], TRUE) ||
             !is_array($arguments) || ($arguments && array_is_list($arguments))) {
           return $this->error($id, -32602, 'Invalid tool call');
         }
@@ -131,6 +131,30 @@ final class ProductDocumentsMcpController extends ControllerBase {
   }
 
   private function definition(string $name): array {
+    if ($name === 'verify_product_documents') {
+      return [
+        'name' => $name,
+        'description' => 'Verify all retained document references with current source access. Return no source text.',
+        'annotations' => ['readOnlyHint' => TRUE, 'destructiveHint' => FALSE, 'openWorldHint' => FALSE],
+        'inputSchema' => [
+          'type' => 'object', 'additionalProperties' => FALSE,
+          'properties' => [
+            'references' => ['type' => 'array', 'minItems' => 1, 'maxItems' => 16, 'items' => [
+              'type' => 'object', 'additionalProperties' => FALSE,
+              'properties' => [
+                'id' => ['type' => 'string', 'format' => 'uuid'],
+                'revision' => ['type' => 'string', 'pattern' => '^\\d{1,32}$'],
+                'snapshot' => ['type' => 'string', 'pattern' => '^[a-f0-9]{64}$'],
+                'totalCharacters' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 10000000],
+              ],
+              'required' => ['id', 'revision', 'totalCharacters'],
+            ]],
+            'language' => ['type' => 'string', 'minLength' => 2, 'maxLength' => 35],
+          ],
+          'required' => ['references', 'language'],
+        ],
+      ];
+    }
     $search = $name === 'search_product_documents';
     return [
       'name' => $name,

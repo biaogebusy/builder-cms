@@ -22,7 +22,7 @@ final class ProductDocumentsMcpTest extends TestCase {
     $account = $this->createMock(AccountInterface::class);
     $account->method('isAuthenticated')->willReturn(TRUE);
     $this->documents = $this->createMock(ProductDocuments::class);
-    $this->documents->method('toolNames')->willReturn(['search_product_documents', 'get_product_document']);
+    $this->documents->method('toolNames')->willReturn(['search_product_documents', 'get_product_document', 'verify_product_documents']);
     $this->controller = new ProductDocumentsMcpController($this->documents, $account);
   }
 
@@ -43,7 +43,7 @@ final class ProductDocumentsMcpTest extends TestCase {
     $this->assertFalse($response->headers->has('MCP-Session-Id'));
     $this->assertSame(202, $this->request(['jsonrpc' => '2.0', 'method' => 'notifications/initialized'])->getStatusCode());
     $list = json_decode($this->request(['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/list'])->getContent(), TRUE);
-    $this->assertCount(2, $list['result']['tools']);
+    $this->assertCount(3, $list['result']['tools']);
     $this->assertTrue($list['result']['tools'][0]['annotations']['readOnlyHint']);
     $value = ['documents' => [['title' => '产品资料']], 'nextPage' => NULL];
     $this->documents->expects($this->once())->method('call')
@@ -62,6 +62,24 @@ final class ProductDocumentsMcpTest extends TestCase {
     $this->assertSame(406, $this->request($message, ['Accept' => 'application/json'])->getStatusCode());
     $this->assertSame(400, $this->request($message, ['MCP-Protocol-Version' => 'unknown'])->getStatusCode());
     $this->assertSame(413, $this->request($message + ['padding' => str_repeat('x', 17000)])->getStatusCode());
+  }
+
+  public function testBatchDiscoveryAndBodyFreeResultUseTheExistingTransport(): void {
+    $list = json_decode($this->request(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->getContent(), TRUE);
+    $tool = $list['result']['tools'][2];
+    $this->assertSame('verify_product_documents', $tool['name']);
+    $this->assertTrue($tool['annotations']['readOnlyHint']);
+    $this->assertFalse($tool['inputSchema']['additionalProperties']);
+    $this->assertSame(16, $tool['inputSchema']['properties']['references']['maxItems']);
+    $references = [['id' => '12345678-1234-4234-8234-123456789abc', 'revision' => '88', 'totalCharacters' => 3]];
+    $this->documents->expects($this->once())->method('call')->with('verify_product_documents',
+      ['references' => $references, 'language' => 'en'])->willReturn(['references' => $references]);
+    $response = $this->request(['jsonrpc' => '2.0', 'id' => 2, 'method' => 'tools/call', 'params' => [
+      'name' => 'verify_product_documents', 'arguments' => ['references' => $references, 'language' => 'en']]]);
+    $result = json_decode($response->getContent(), TRUE)['result'];
+    $this->assertFalse($result['isError']);
+    $this->assertSame(['references' => $references], json_decode($result['content'][0]['text'], TRUE));
+    $this->assertTrue($response->headers->hasCacheControlDirective('no-store'));
   }
 
   public function testOnlyOAuthAuthenticatedReadToolsAreExposed(): void {

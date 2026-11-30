@@ -70,16 +70,17 @@ final class ProductDocumentsTest extends TestCase {
     $this->storage = $this->createMock(EntityStorageInterface::class);
     $this->storage->method('getQuery')->willReturn($query);
     $this->storage->method('loadMultiple')->willReturnCallback(fn($ids) => array_intersect_key($this->nodes, array_flip($ids)));
-    $this->storage->method('loadByProperties')->willReturnCallback(fn() => $this->nodes);
+    $this->storage->method('loadByProperties')->willReturnCallback(fn($properties) =>
+      array_filter($this->nodes, fn($node) => $node->uuid() === $properties['uuid']));
     $manager = $this->createMock(EntityTypeManagerInterface::class);
     $manager->method('getStorage')->willReturnMap([['node', $this->storage], ['node_type', $types]]);
     $this->documents = new ProductDocuments($factory, $manager, $fields, $this->account, $language);
   }
 
   private function node(string $content, bool $published = TRUE, bool $entityAccess = TRUE,
-    bool $bodyAccess = TRUE, bool $titleAccess = TRUE, bool $translated = TRUE): NodeInterface {
+    bool $bodyAccess = TRUE, bool $titleAccess = TRUE, bool $translated = TRUE, string $id = self::ID): NodeInterface {
     $node = $this->createMock(NodeInterface::class);
-    $node->method('uuid')->willReturn(self::ID);
+    $node->method('uuid')->willReturn($id);
     $node->method('bundle')->willReturn('product');
     $node->method('label')->willReturn('智能客服');
     $node->method('hasTranslation')->willReturn($translated);
@@ -148,6 +149,75 @@ final class ProductDocumentsTest extends TestCase {
     $this->documents->call('search_product_documents', ['query' => 'product', 'language' => 'zh-hans']);
   }
 
+  private static function references(int $count): array {
+    return array_map(fn($index) => ['id' => $index === 0 ? self::ID : sprintf('%08x-1234-4234-8234-123456789abc', $index),
+      'revision' => '88', 'totalCharacters' => 3], range(0, $count - 1));
+  }
+
+  public static function batchSizes(): array {
+    return [[1], [9], [16]];
+  }
+
+  #[DataProvider('batchSizes')]
+  public function testBatchChecksEachDistinctDocumentAndReturnsNoText(int $count): void {
+    $references = self::references($count);
+    foreach ($references as $index => $reference) {
+      $node = $this->node('<p>资料😀</p>', id: $reference['id']);
+      $node->expects($this->never())->method('toUrl');
+      $this->nodes[$index] = $node;
+    }
+    $this->storage->expects($this->exactly($count))->method('loadByProperties');
+    $this->assertSame(['references' => $references], $this->documents->call('verify_product_documents',
+      ['references' => $references, 'language' => 'zh-hans']));
+  }
+
+  #[DataProvider('inaccessible')]
+  public function testLaterUnavailableDocumentRejectsTheEntireBatch(bool ...$access): void {
+    $references = self::references(2);
+    $this->nodes = [$this->node('资料😀'), $this->node('资料😀', ...[...$access, $references[1]['id']])];
+    $this->expectExceptionMessage('not_found');
+    $this->documents->call('verify_product_documents', ['references' => $references, 'language' => 'zh-hans']);
+  }
+
+  public static function changedReferences(): array {
+    $reference = self::references(1)[0];
+    return [[array_replace($reference, ['revision' => '89'])],
+      [array_replace($reference, ['totalCharacters' => 4])],
+      [array_replace($reference, ['snapshot' => str_repeat('a', 64)])]];
+  }
+
+  #[DataProvider('changedReferences')]
+  public function testBatchRejectsChangedRevisionLengthOrSnapshot(array $reference): void {
+    $this->nodes = [$this->node('资料😀')];
+    $this->expectExceptionMessage('changed');
+    $this->documents->call('verify_product_documents', ['references' => [$reference], 'language' => 'zh-hans']);
+  }
+
+  public function testBatchRequiresBothReadAndVerificationToolsEnabled(): void {
+    $this->settings['tools']['disabled'] = ['verify_product_documents'];
+    $this->assertSame(['search_product_documents', 'get_product_document'], $this->documents->toolNames());
+    $this->settings['tools']['disabled'] = ['get_product_document'];
+    $this->assertSame(['search_product_documents'], $this->documents->toolNames());
+    $this->expectExceptionMessage('disabled');
+    $this->documents->call('verify_product_documents', ['references' => self::references(1), 'language' => 'zh-hans']);
+  }
+
+  public static function invalidBatches(): array {
+    $reference = self::references(1)[0];
+    $cases = [[], self::references(17), [$reference, $reference],
+      [$reference, array_replace($reference, ['id' => strtoupper($reference['id'])])],
+      ['not-list' => $reference], [$reference + ['url' => '/node/17']]];
+    foreach (['id' => '17', 'revision' => 88, 'snapshot' => NULL, 'totalCharacters' => '3'] as $field => $value) {
+      $cases[] = [$reference, array_replace(self::references(2)[1], [$field => $value])];
+    }
+    foreach ([-1, 1.5, 10000001] as $total) {
+      $cases[] = [array_replace($reference, ['totalCharacters' => $total])];
+    }
+    unset($reference['totalCharacters']);
+    $cases[] = [$reference];
+    return array_map(fn($references) => ['verify_product_documents', ['references' => $references]], $cases);
+  }
+
   public static function invalidCalls(): array {
     return [
       ['search_product_documents', ['query' => '']],
@@ -160,6 +230,7 @@ final class ProductDocumentsTest extends TestCase {
   }
 
   #[DataProvider('invalidCalls')]
+  #[DataProvider('invalidBatches')]
   public function testInvalidInputsDoNotQueryNodes(string $name, array $arguments): void {
     $this->storage->expects($this->never())->method('getQuery');
     $this->storage->expects($this->never())->method('loadByProperties');

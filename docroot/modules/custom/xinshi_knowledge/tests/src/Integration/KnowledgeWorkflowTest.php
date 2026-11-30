@@ -113,12 +113,22 @@ final class KnowledgeWorkflowTest extends TestCase {
     $this->extract($media);
     Index::load(Knowledge::INDEX)->indexItems();
     $documents = \Drupal::service('xinshi_knowledge.documents');
+    \Drupal::configFactory()->getEditable('xinshi_ai.settings')
+      ->set('harness.mcp.product_documents', ['enabled' => TRUE, 'content_types' => [Knowledge::NODE]])->save();
+    $mcp = new ProductDocuments(\Drupal::configFactory(), \Drupal::entityTypeManager(),
+      \Drupal::service('entity_field.manager'), $reader, \Drupal::languageManager(), $documents);
+    $source = $documents->content($node, $reader);
+    $batch = ['language' => 'en', 'references' => [['id' => $node->uuid(),
+      'revision' => (string) $node->getRevisionId(), 'totalCharacters' => mb_strlen($source['content']),
+      'snapshot' => $source['snapshot']]]];
+    $this->assertSame(['references' => $batch['references']], $mcp->call('verify_product_documents', $batch));
     $this->assertCount(1, $documents->search('Permissionneedle', 'en', [Knowledge::NODE], 0, $reader)['matches']);
     foreach ([['node', 'title'], ['node', 'body'], ['node', Knowledge::ATTACHMENTS],
       ['media', 'name'], ['media', Knowledge::FILE]] as $field) {
       \Drupal::state()->set('knowledge_test.denied_field', $field);
       $this->resetAccess();
       $this->assertDomain('not_found', fn() => $documents->content($node, $reader));
+      $this->assertDomain('not_found', fn() => $mcp->call('verify_product_documents', $batch));
       $this->assertSame([], $documents->search('Permissionneedle', 'en', [Knowledge::NODE], 0, $reader)['matches']);
     }
     \Drupal::state()->delete('knowledge_test.denied_field');
@@ -127,10 +137,12 @@ final class KnowledgeWorkflowTest extends TestCase {
     $this->assertFalse($media->access('view', $reader));
     $this->assertFalse($file->access('download', $reader));
     $this->assertDomain('not_found', fn() => $documents->content($node, $reader));
+    $this->assertDomain('not_found', fn() => $mcp->call('verify_product_documents', $batch));
     \Drupal::state()->delete('knowledge_test.denied_node');
     \Drupal::state()->set('knowledge_test.denied_file', $file->getFileUri());
     $this->resetAccess();
     $this->assertDomain('not_found', fn() => $documents->content($node, $reader));
+    $this->assertDomain('not_found', fn() => $mcp->call('verify_product_documents', $batch));
     $this->assertSame([], $documents->search('Permissionneedle', 'en', [Knowledge::NODE], 0, $reader)['matches']);
   }
 
@@ -144,6 +156,13 @@ final class KnowledgeWorkflowTest extends TestCase {
       \Drupal::service('xinshi_knowledge.documents'));
     $args = ['id' => $node->uuid(), 'language' => 'en'];
     $first = $service->call('get_product_document', $args);
+    $batch = ['language' => 'en', 'references' => [['id' => $node->uuid(),
+      'revision' => $first['document']['revisionId'], 'totalCharacters' => $first['totalCharacters'],
+      'snapshot' => $first['document']['snapshot']]]];
+    $this->assertSame(['references' => $batch['references']], $service->call('verify_product_documents', $batch));
+    $missingBatch = $batch;
+    unset($missingBatch['references'][0]['snapshot']);
+    $this->assertDomain('changed', fn() => $service->call('verify_product_documents', $missingBatch));
     $this->assertSame(16000, $first['nextOffset']);
     $this->assertSame(16000, mb_strlen($first['content']));
     $next = $args + ['offset' => $first['nextOffset'], 'revision' => $first['document']['revisionId'],
@@ -169,8 +188,13 @@ final class KnowledgeWorkflowTest extends TestCase {
     file_put_contents($file->getFileUri(), str_repeat('新文😀', 7000));
     $file->save();
     $this->assertDomain('processing', fn() => $service->call('get_product_document', $next));
+    $this->assertDomain('processing', fn() => $service->call('verify_product_documents', $batch));
     $this->extract($media);
     $this->assertDomain('changed', fn() => $service->call('get_product_document', $next));
+    $this->assertDomain('changed', fn() => $service->call('verify_product_documents', $batch));
+    \Drupal::database()->update(Knowledge::TABLE)->fields(['status' => 'failed'])
+      ->condition('mid', $media->id())->execute();
+    $this->assertDomain('parse_failed', fn() => $service->call('verify_product_documents', $batch));
   }
 
   public function testParserFailuresRetryThreeTimesAndEditorCanRequeue(): void {
