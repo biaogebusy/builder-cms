@@ -65,15 +65,17 @@ function xinshi_knowledge_entity_access(EntityInterface $entity, string $operati
   if ((!$knowledgeNode && !$knowledgeMedia) || !str_starts_with($operation, 'view')) {
     return AccessResult::neutral();
   }
+  // The optional source service owns shared view authorization and its live ownership read.
+  if ($knowledgeNode && \Drupal::hasService('xinshi_knowledge_sync.access')) {
+    $access = \Drupal::service('xinshi_knowledge_sync.access')->view($entity, $account);
+    if ($access !== NULL) {
+      return $access;
+    }
+  }
   if (!$account->isAuthenticated() || !$account->hasPermission('view xinshi knowledge')) {
     return AccessResult::forbidden()->cachePerPermissions()->cachePerUser();
   }
   if ($knowledgeNode) {
-    // Synchronized documents retain their source policy, including owner revocation.
-    if (\Drupal::hasService('xinshi_knowledge_sync.access') &&
-        \Drupal::service('xinshi_knowledge_sync.access')->document((int) $entity->id())) {
-      return AccessResult::neutral()->setCacheMaxAge(0);
-    }
     return AccessResult::forbiddenIf($entity->getOwnerId() != $account->id())
       ->cachePerPermissions()->cachePerUser()->addCacheableDependency($entity);
   }

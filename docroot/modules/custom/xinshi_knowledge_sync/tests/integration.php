@@ -6,6 +6,9 @@ declare(strict_types=1);
 require dirname(__DIR__, 2) . '/xinshi_knowledge/tests/integration-bootstrap.php';
 
 use Drupal\Core\Session\AnonymousUserSession;
+use Drupal\Core\Session\UserSession;
+use Drupal\Core\Database\Event\StatementEvent;
+use Drupal\Core\Database\Event\StatementExecutionEndEvent;
 use Drupal\filter\Entity\FilterFormat;
 use Drupal\node\Entity\Node;
 use Drupal\search_api\Entity\Index;
@@ -102,6 +105,51 @@ $reader = User::create(['name' => 'reader', 'status' => 1, 'roles' => ['reader']
 $reader->save();
 $operator = User::create(['name' => 'operator', 'status' => 1, 'roles' => ['reader', 'operations']]);
 $operator->save();
+// One view must not query the same ownership row from both access hooks.
+Drupal::currentUser()->setAccount($reader);
+Drupal::entityTypeManager()->getAccessControlHandler('node')->resetCache();
+[$view, $queries] = (static function () use ($publicId, $reader): array {
+  $database = Drupal::database();
+  $events = StatementEvent::all();
+  $addedEvents = array_filter($events, fn($event) => !$database->isEventEnabled($event));
+  $dispatcher = Drupal::service('event_dispatcher');
+  $queries = [];
+  $listener = static function (StatementExecutionEndEvent $event) use (&$queries): void {
+    $queries[] = $event->queryString;
+  };
+  $dispatcher->addListener(StatementExecutionEndEvent::class, $listener);
+  $database->enableEvents($events);
+  try {
+    return [Node::load($publicId)->access('view', $reader, TRUE), $queries];
+  }
+  finally {
+    $dispatcher->removeListener(StatementExecutionEndEvent::class, $listener);
+    $database->disableEvents($addedEvents);
+  }
+})();
+$ownershipQueries = array_filter($queries,
+  fn($query) => str_contains($query, SourceAccess::TABLE));
+check($view->isAllowed(), 'A readable source was denied during ownership measurement.');
+check(count($ownershipQueries) === 1, 'A source view must read its ownership row once.');
+$scopedOperator = new UserSession(['uid' => $operator->id(), 'roles' => ['authenticated', 'reader']]);
+Drupal::currentUser()->setAccount($scopedOperator);
+Drupal::entityTypeManager()->getAccessControlHandler('node')->resetCache();
+check(!Node::load($privateId)->access('view', $scopedOperator),
+  'An effective actor inherited a source role from the full account.');
+$guest = new AnonymousUserSession();
+$deniedView = Node::load($publicId)->access('view', $guest, TRUE);
+check(!$deniedView->isAllowed() && $deniedView->getCacheMaxAge() === 0
+  && in_array('config:xinshi_knowledge_sync.settings', $deniedView->getCacheTags(), TRUE)
+  && in_array('user', $deniedView->getCacheContexts(), TRUE)
+  && in_array('user.permissions', $deniedView->getCacheContexts(), TRUE),
+  'A denied synchronized view lost its source and permission cache metadata.');
+$personal = Node::create(['type' => 'xinshi_knowledge', 'title' => 'Personal fixture',
+  'uid' => $reader->id(), 'status' => 1, 'body' => ['value' => 'Personal text', 'format' => 'basic_html']]);
+$personal->save();
+check($personal->access('view', $reader) && !$personal->access('view', $operator),
+  'An unsynchronized document lost its personal ownership boundary.');
+Drupal::currentUser()->setAccount($admin);
+$personal->delete();
 check(!Node::load($publicId)->access('update', $reader), 'Generated node is editable by ordinary editor.');
 $documents = Drupal::service('xinshi_knowledge.documents');
 Drupal::configFactory()->getEditable('xinshi_ai.settings')->set('harness.mcp.product_documents', [

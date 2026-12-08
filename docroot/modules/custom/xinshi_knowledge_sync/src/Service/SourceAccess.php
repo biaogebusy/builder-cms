@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Drupal\xinshi_knowledge_sync\Service;
 
 use Drupal\Component\Utility\Html;
+use Drupal\Core\Access\AccessResult;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Database\Connection;
 use Drupal\Core\Database\Query\SelectInterface;
@@ -65,6 +66,24 @@ final class SourceAccess {
   public function document(int $nid): ?array {
     return $this->database->select(self::TABLE, 'd')->fields('d')->condition('nid', $nid)
       ->execute()->fetchAssoc() ?: NULL;
+  }
+
+  /** Checks live source policy once; NULL leaves personal access with the caller. */
+  public function view(NodeInterface $node, AccountInterface $account): ?AccessResult {
+    if ($node->bundle() !== 'xinshi_knowledge' || $node->isNew()) {
+      return NULL;
+    }
+    $row = $this->document((int) $node->id());
+    if (!$row) {
+      return NULL;
+    }
+    $result = $this->allowed($row['source'], $row['policy'], $account)
+      ? AccessResult::neutral() : AccessResult::forbidden();
+    if (!$account->isAuthenticated() || !$account->hasPermission('view xinshi knowledge')) {
+      $result->cachePerPermissions()->cachePerUser();
+    }
+    return $result->setCacheMaxAge(0)->addCacheableDependency($node)
+      ->addCacheTags(['config:xinshi_knowledge_sync.settings']);
   }
 
   /** Returns the imported citation URL only for the accessible, ledger-bound body. */

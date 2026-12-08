@@ -15,8 +15,9 @@ use Drupal\node\NodeInterface;
 
 /** Implements hook_entity_access(). */
 function xinshi_knowledge_sync_entity_access(EntityInterface $entity, string $operation, AccountInterface $account): AccessResult {
+  // The knowledge module delegates view authorization to the source service.
   if (!$entity instanceof NodeInterface || $entity->bundle() !== 'xinshi_knowledge' ||
-      $entity->isNew()) {
+      $entity->isNew() || str_starts_with($operation, 'view')) {
     return AccessResult::neutral();
   }
   $access = \Drupal::service('xinshi_knowledge_sync.access');
@@ -28,13 +29,7 @@ function xinshi_knowledge_sync_entity_access(EntityInterface $entity, string $op
     return \Drupal::service('xinshi_knowledge_sync.importer')->isImporting()
       ? AccessResult::neutral()->setCacheMaxAge(0) : AccessResult::forbidden()->setCacheMaxAge(0);
   }
-  if (!str_starts_with($operation, 'view')) {
-    return AccessResult::neutral();
-  }
-  $result = $access->allowed($row['source'], $row['policy'], $account)
-    ? AccessResult::neutral() : AccessResult::forbidden();
-  return $result->setCacheMaxAge(0)->addCacheableDependency($entity)
-    ->addCacheTags(['config:xinshi_knowledge_sync.settings']);
+  return AccessResult::neutral();
 }
 
 /** Implements hook_query_node_access_alter(). */
