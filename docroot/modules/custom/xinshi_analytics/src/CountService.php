@@ -255,10 +255,14 @@ final class CountService {
       if ($scanned + count($ids) > $policy['max_scanned_entities']) {
         throw new AnalyticsException('range_too_large');
       }
+      // An empty ID list would reset the entire entity cache, not just this page.
+      if (!$ids) {
+        break;
+      }
       $scanned += count($ids);
       // Avoid serving stale field values from an earlier service call in this request.
       $storage->resetCache($ids);
-      $entities = $ids ? $storage->loadMultiple($ids) : [];
+      $entities = $storage->loadMultiple($ids);
       foreach ($ids as $id) {
         if ((int) $id <= $cursor || hrtime(TRUE) >= $deadline) {
           throw new AnalyticsException('query_failed');

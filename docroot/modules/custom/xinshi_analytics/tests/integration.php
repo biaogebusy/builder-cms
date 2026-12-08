@@ -364,8 +364,22 @@ for ($i = 0; $i < 101; $i++) {
   node('batch_entry', $reader->id());
 }
 node_access_rebuild();
+// An exhausted candidate page must not invalidate unrelated entity caches.
+$nodeStorage = \Drupal::entityTypeManager()->getStorage('node');
+$unrelatedId = $one->id();
+$nodeStorage->resetCache([$unrelatedId]);
+$nodeStorage->load($unrelatedId);
+$entityCache = \Drupal::cache('entity');
+$unrelatedCacheId = 'values:node:' . $unrelatedId;
+check((bool) $entityCache->get($unrelatedCacheId), 'An unrelated node has a persistent cache entry before counting');
 check(rows(array_replace(query('batch_activity'), ['dimensions' => []])) === [['dimensions' => [], 'count' => 101]],
   'Keyset pagination counts the exact scan limit across multiple batches');
+check((bool) $entityCache->get($unrelatedCacheId), 'Exhausting the candidate pages preserves an unrelated node cache entry');
+asAccount($other);
+check(rows(array_replace(query('batch_activity'), ['dimensions' => []])) === [['dimensions' => [], 'count' => 0]],
+  'An empty authorized candidate set returns a complete zero count');
+check((bool) $entityCache->get($unrelatedCacheId), 'An empty candidate set preserves an unrelated node cache entry');
+asAccount($reader);
 node('batch_entry', $reader->id(), ['created' => strtotime('2026-02-01 UTC')]);
 node_access_rebuild();
 denied(fn() => rows(query('batch_activity')), 'range_too_large',
