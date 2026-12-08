@@ -19,7 +19,10 @@ use Drupal\Core\Session\AccessPolicyProcessor;
 use Drupal\Core\Session\AccessPolicyProcessorInterface;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Session\AccountProxy;
-use Drupal\Core\Session\AccountSwitcherInterface;
+use Drupal\Core\Session\AccountSwitcher;
+use Drupal\Core\Session\WriteSafeSessionHandlerInterface;
+use Drupal\Core\Session\CalculatedPermissions;
+use Drupal\Core\Session\RefinableCalculatedPermissions;
 use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\Core\Session\PermissionChecker;
 use Drupal\Core\Session\SuperUserAccessPolicy;
@@ -51,18 +54,21 @@ final class OAuthPermissionCacheTest extends TestCase {
   private MemoryBackend $static;
   private MemoryBackend $persistent;
   private AccessPolicyProcessorInterface $processor;
+  private bool $reportingAllowed = TRUE;
 
   protected function setUp(): void {
     $this->current = new AccountProxy(new EventDispatcher());
     $container = new ContainerBuilder();
     $container->set('current_user', $this->current);
     $container->register('access_policy.simple_oauth', Oauth2AccessPolicy::class);
+    $container->register('simple_oauth.access_policy.user_roles', DecoratedUserRolesAccessPolicy::class);
     (new XinshiApiServiceProvider())->alter($container);
     $contexts = [
       'xinshi_oauth_account' => $container->get('cache_context.xinshi_oauth_account'),
       'user.roles' => new UserRolesCacheContext($this->current),
       'user.is_super_user' => new IsSuperUserCacheContext($this->current),
       'oauth2_scopes' => new Oauth2ScopeCacheContext($this->current),
+      'user.xinshi_permission_roles' => $container->get('cache_context.user.xinshi_permission_roles'),
     ];
     foreach ($contexts as $id => $context) {
       $container->set('cache_context.' . $id, $context);
@@ -74,11 +80,12 @@ final class OAuthPermissionCacheTest extends TestCase {
     $time->method('getCurrentTime')->willReturn(1700000000);
     $time->method('getRequestTime')->willReturn(1700000000);
     $this->static = new MemoryBackend($time);
+    $switcher = new AccountSwitcher($this->current, $this->createMock(WriteSafeSessionHandlerInterface::class));
     $this->processor = new OAuthAccessPolicyProcessor(new AccessPolicyProcessor(
       new VariationCache(new RequestStack(), $this->persistent = new MemoryBackend($time), $manager),
       new VariationCache(new RequestStack(), $this->static, $manager),
-      $this->static, $this->current, $this->createMock(AccountSwitcherInterface::class),
-    ));
+      $this->static, $this->current, $switcher,
+    ), $this->current, $switcher);
     $roles = [];
     foreach (['anonymous', 'authenticated', 'webmaster', 'administrator'] as $id) {
       $role = $this->createMock(RoleInterface::class);
@@ -94,9 +101,10 @@ final class OAuthPermissionCacheTest extends TestCase {
     $entities = $this->createMock(EntityTypeManagerInterface::class);
     $entities->method('getStorage')->with('user_role')->willReturn($storage);
     $provider = $this->createMock(Oauth2ScopeProviderInterface::class);
-    $provider->method('getPermissions')->willReturnCallback(static fn($scope) => $scope->getName() === 'reporting' ? ['access content', 'view site ai usage'] : ['access content']);
+    $provider->method('getPermissions')->willReturnCallback(fn($scope) => $scope->getName() === 'reporting' && $this->reportingAllowed ? ['access content', 'view site ai usage'] : ['access content']);
     $this->processor->addAccessPolicy(new SuperUserAccessPolicy());
-    $this->processor->addAccessPolicy(new DecoratedUserRolesAccessPolicy(new UserRolesAccessPolicy($entities), $entities, $this->createMock(ConfigInstallerInterface::class)));
+    $rolePolicyClass = $container->getDefinition('simple_oauth.access_policy.user_roles')->getClass();
+    $this->processor->addAccessPolicy(new $rolePolicyClass(new UserRolesAccessPolicy($entities), $entities, $this->createMock(ConfigInstallerInterface::class)));
     $this->processor->addAccessPolicy(new Oauth2AccessPolicy($provider, $entities));
     $this->processor->addAccessPolicy($container->get('xinshi_api.oauth_permission_cache_policy'));
   }
@@ -181,6 +189,102 @@ final class OAuthPermissionCacheTest extends TestCase {
     $this->assertFalse($this->hasPermission(new AnonymousUserSession(), 'administer xinshi_ai'));
   }
 
+  public function testRepeatedPermissionChecksDoNotResolveTokenRoles(): void {
+    $account = $this->account(FALSE, ['reporting']);
+    $account->getToken()->expects($this->never())->method('getRoles');
+    $this->current->setAccount($account);
+    for ($index = 0; $index < 20; $index++) {
+      $this->assertTrue($account->hasPermission('access content'));
+      $this->assertTrue($account->hasPermission('view site ai usage'));
+      $this->assertFalse($account->hasPermission('administer xinshi_ai'));
+    }
+  }
+
+  #[DataProvider('authenticationOrders')]
+  public function testSameUidChecksKeepTheRequestedPrincipalContext(array $order): void {
+    $account = $this->account(FALSE);
+    $this->current->setAccount($account);
+    $checker = new PermissionChecker($this->processor);
+    foreach ($order as $cookie) {
+      $this->assertSame($cookie, $checker->hasPermission('view site ai usage', $cookie ? $account->getSubject() : $account));
+      $this->assertSame($account, $this->current->getAccount());
+    }
+    $this->assertFalse($account->hasPermission('view site ai usage'));
+  }
+
+  #[DataProvider('authenticationOrders')]
+  public function testSameUidTokensKeepTheirOwnScopeContexts(array $order): void {
+    $current = $this->account(FALSE);
+    $this->current->setAccount($current);
+    foreach ($order as $reporting) {
+      $account = $this->account(FALSE, [$reporting ? 'reporting' : 'webmaster']);
+      $this->assertSame($reporting, $account->hasPermission('view site ai usage'));
+      $this->assertSame($current, $this->current->getAccount());
+    }
+    $this->assertFalse($current->hasPermission('view site ai usage'));
+  }
+
+  public function testSameUidContextIsRestoredWhenPermissionCalculationFails(): void {
+    $account = $this->account(FALSE);
+    $this->current->setAccount($account);
+    $inner = $this->createMock(AccessPolicyProcessorInterface::class);
+    $inner->method('processAccessPolicies')->willThrowException(new \RuntimeException('Synthetic policy failure'));
+    $switcher = new AccountSwitcher($this->current, $this->createMock(WriteSafeSessionHandlerInterface::class));
+    $processor = new OAuthAccessPolicyProcessor($inner, $this->current, $switcher);
+    $this->expectException(\RuntimeException::class);
+    try {
+      $processor->processAccessPolicies($account->getSubject());
+    }
+    finally {
+      $this->assertSame($account, $this->current->getAccount());
+    }
+  }
+
+  public function testSameUidContextDoesNotEscapeASuspendedFiber(): void {
+    $account = $this->account(FALSE);
+    $this->current->setAccount($account);
+    $permissions = new CalculatedPermissions(new RefinableCalculatedPermissions());
+    $inner = $this->createMock(AccessPolicyProcessorInterface::class);
+    $inner->method('processAccessPolicies')->willReturnCallback(function () use ($account, $permissions) {
+      $this->assertSame($account->getSubject(), $this->current->getAccount());
+      \Fiber::suspend();
+      $this->assertSame($account->getSubject(), $this->current->getAccount());
+      return $permissions;
+    });
+    $switcher = new AccountSwitcher($this->current, $this->createMock(WriteSafeSessionHandlerInterface::class));
+    $processor = new OAuthAccessPolicyProcessor($inner, $this->current, $switcher);
+    $fiber = new \Fiber(fn() => $processor->processAccessPolicies($account->getSubject()));
+    $fiber->start();
+    $this->assertSame($account, $this->current->getAccount());
+    $this->assertTrue($fiber->isTerminated());
+    $this->assertSame($permissions, $fiber->getReturn());
+  }
+
+  public function testPermissionRoleContextDoesNotChangePublicRoleProjection(): void {
+    $account = $this->account(TRUE);
+    $this->current->setAccount($account);
+    $context = \Drupal::service('cache_context.user.xinshi_permission_roles');
+    $this->assertSame('authenticated,webmaster,administrator', $context->getContext());
+    $this->assertSame('true', $context->getContext('administrator'));
+    $this->assertSame(['user:24'], $context->getCacheableMetadata()->getCacheTags());
+    $this->assertSame('authenticated,webmaster', \Drupal::service('cache_context.user.roles')->getContext());
+    $this->assertSame(['authenticated', 'webmaster'], $account->getRoles());
+    $this->current->setAccount($account->getSubject());
+    $this->assertSame('authenticated,webmaster,administrator', $context->getContext());
+    $this->current->setAccount(new AnonymousUserSession());
+    $this->assertSame('anonymous', $context->getContext());
+  }
+
+  public function testScopeConfigurationChangesInvalidateCachedPermissions(): void {
+    $account = $this->account(FALSE, ['reporting']);
+    $this->current->setAccount($account);
+    $this->assertTrue($account->hasPermission('view site ai usage'));
+    $this->reportingAllowed = FALSE;
+    $this->persistent->invalidateTags(['oauth2_scope']);
+    $this->static->invalidateTags(['oauth2_scope']);
+    $this->assertFalse($account->hasPermission('view site ai usage'));
+  }
+
   public function testRoleRevocationInvalidatesTheAccountPermissions(): void {
     $this->assertTrue($this->hasPermission($this->account(TRUE), 'administer xinshi_ai'));
     $this->persistent->invalidateTags(['user:24']);
@@ -202,6 +306,7 @@ final class OAuthPermissionCacheTest extends TestCase {
     $container = new ContainerBuilder();
     (new XinshiApiServiceProvider())->alter($container);
     $this->assertFalse($container->hasDefinition('cache_context.xinshi_oauth_account'));
+    $this->assertFalse($container->hasDefinition('cache_context.user.xinshi_permission_roles'));
     $this->assertFalse($container->hasDefinition('xinshi_api.oauth_permission_cache_policy'));
     $this->assertFalse($container->hasDefinition('xinshi_api.oauth_access_policy_processor'));
   }

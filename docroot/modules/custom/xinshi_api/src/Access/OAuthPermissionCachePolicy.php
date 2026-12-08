@@ -30,7 +30,9 @@ final class OAuthPermissionCachePolicy extends AccessPolicyBase {
     if ($account instanceof TokenAuthUserInterface) {
       // Active cache contexts do not bubble their tags automatically. Changing
       // a user's roles must invalidate this account's permission cache too.
-      $permissions->addCacheTags(['user:' . $account->id()]);
+      // Scope children can change without saving the token's umbrella scope.
+      // The scope entity's list tag keeps those changes visible to cached permissions.
+      $permissions->addCacheTags(['user:' . $account->id(), 'oauth2_scope']);
     }
     return $permissions;
   }
