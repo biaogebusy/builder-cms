@@ -23,6 +23,7 @@ final class CountService {
     private readonly AccountSwitcherInterface $accountSwitcher,
     private readonly EvidenceEpochs $epochs,
     private readonly NodeCountDatasets $nodeCounts,
+    private readonly ScanStorageFactory $scanStorage,
   ) {}
 
   /** Maps the effective request permission without exposing dataset grants or roles. */
@@ -223,7 +224,7 @@ final class CountService {
     ?\DateTimeImmutable $from, ?\DateTimeImmutable $until, \DateTimeZone $zone, bool $isAutomatic,
     ?\HashContext $fingerprint = NULL): array {
     $type = $this->entityTypes->getDefinition($dataset->get('entity_type'));
-    $storage = $this->entityTypes->getStorage($type->id());
+    $storage = $this->scanStorage->create($type);
     $policy = $dataset->get('query_policy');
     $timeField = $dataset->get('time_field');
     $dimensions = $dataset->get('dimensions');
@@ -255,13 +256,10 @@ final class CountService {
       if ($scanned + count($ids) > $policy['max_scanned_entities']) {
         throw new AnalyticsException('range_too_large');
       }
-      // An empty ID list would reset the entire entity cache, not just this page.
       if (!$ids) {
         break;
       }
       $scanned += count($ids);
-      // Avoid serving stale field values from an earlier service call in this request.
-      $storage->resetCache($ids);
       $entities = $storage->loadMultiple($ids);
       foreach ($ids as $id) {
         if ((int) $id <= $cursor || hrtime(TRUE) >= $deadline) {

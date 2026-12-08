@@ -361,7 +361,7 @@ $batch = AnalyticsDataset::create($batchDefinition);
 $batch->save();
 $role->grantPermission($batch->queryPermission())->save();
 for ($i = 0; $i < 101; $i++) {
-  node('batch_entry', $reader->id());
+  $candidate = node('batch_entry', $reader->id());
 }
 node_access_rebuild();
 // An exhausted candidate page must not invalidate unrelated entity caches.
@@ -372,9 +372,31 @@ $nodeStorage->load($unrelatedId);
 $entityCache = \Drupal::cache('entity');
 $unrelatedCacheId = 'values:node:' . $unrelatedId;
 check((bool) $entityCache->get($unrelatedCacheId), 'An unrelated node has a persistent cache entry before counting');
+$nodeStorage->resetCache([$candidate->id()]);
+$nodeStorage->loadRevision($candidate->getRevisionId());
+$cachedCandidate = $nodeStorage->load($candidate->id());
+$candidateCacheId = 'values:node:' . $candidate->id();
+$revisionCacheId = 'values:node:revision:' . $candidate->getRevisionId();
+$candidateCache = $entityCache->get($candidateCacheId);
+check((bool) $candidateCache && (bool) $entityCache->get($revisionCacheId),
+  'A candidate has warm entity and revision caches before counting');
 check(rows(array_replace(query('batch_activity'), ['dimensions' => []])) === [['dimensions' => [], 'count' => 101]],
   'Keyset pagination counts the exact scan limit across multiple batches');
 check((bool) $entityCache->get($unrelatedCacheId), 'Exhausting the candidate pages preserves an unrelated node cache entry');
+check((bool) $entityCache->get($revisionCacheId), 'Counting preserves a candidate revision cache entry');
+// Bypass save hooks to prove scans read current values without replacing shared caches.
+\Drupal::database()->update('node_field_data')->fields(['created' => strtotime('2026-02-01 UTC')])
+  ->condition('nid', $candidate->id())->execute();
+check(rows(array_replace(query('batch_activity'), ['dimensions' => []])) === [['dimensions' => [], 'count' => 100]],
+  'A repeated count reads a changed candidate date across the page boundary');
+check($entityCache->get($candidateCacheId)->data == $candidateCache->data,
+  'Reading current values preserves the original persistent entity cache data');
+check($nodeStorage->load($candidate->id()) === $cachedCandidate,
+  'Counting leaves the shared storage cache unchanged');
+\Drupal::database()->update('node_field_data')->fields(['created' => $candidate->getCreatedTime()])
+  ->condition('nid', $candidate->id())->execute();
+check(rows(array_replace(query('batch_activity'), ['dimensions' => []])) === [['dimensions' => [], 'count' => 101]],
+  'The same service reads a restored candidate date on its next count');
 asAccount($other);
 check(rows(array_replace(query('batch_activity'), ['dimensions' => []])) === [['dimensions' => [], 'count' => 0]],
   'An empty authorized candidate set returns a complete zero count');

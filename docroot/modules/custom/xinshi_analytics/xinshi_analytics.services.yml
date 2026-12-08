@@ -4,7 +4,10 @@ services:
     arguments: ['@entity_type.manager', '@entity_field.manager', '@language_manager']
   xinshi_analytics.counts:
     class: Drupal\xinshi_analytics\CountService
-    arguments: ['@entity_type.manager', '@xinshi_analytics.datasets', '@current_user', '@account_switcher', '@xinshi_analytics.evidence_epochs', '@xinshi_analytics.node_counts']
+    arguments: ['@entity_type.manager', '@xinshi_analytics.datasets', '@current_user', '@account_switcher', '@xinshi_analytics.evidence_epochs', '@xinshi_analytics.node_counts', '@xinshi_analytics.scan_storage']
+  xinshi_analytics.scan_storage:
+    class: Drupal\xinshi_analytics\ScanStorageFactory
+    arguments: ['@service_container']
   xinshi_analytics.evidence_epochs:
     class: Drupal\xinshi_analytics\EvidenceEpochs
     arguments: ['@keyvalue']
