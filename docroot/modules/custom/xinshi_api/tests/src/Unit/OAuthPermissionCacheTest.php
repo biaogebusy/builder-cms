@@ -11,6 +11,8 @@ use Drupal\Core\Cache\Context\UserRolesCacheContext;
 use Drupal\Core\Cache\MemoryBackend;
 use Drupal\Core\Cache\VariationCache;
 use Drupal\Core\Config\ConfigInstallerInterface;
+use Drupal\Core\Config\ConfigFactoryInterface;
+use Drupal\Core\Config\ImmutableConfig;
 use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\Core\Entity\EntityStorageInterface;
 use Drupal\Core\Entity\EntityTypeManagerInterface;
@@ -35,17 +37,24 @@ use Drupal\simple_oauth\Cache\Oauth2ScopeCacheContext;
 use Drupal\simple_oauth\Entity\Oauth2TokenInterface;
 use Drupal\simple_oauth\Oauth2ScopeInterface;
 use Drupal\simple_oauth\Oauth2ScopeProviderInterface;
+use Drupal\simple_oauth\Oauth2ScopeProvider;
+use Drupal\simple_oauth\Oauth2ScopeProviderFactory;
+use Drupal\simple_oauth\Entity\Oauth2ScopeEntityAdapter;
+use Drupal\simple_oauth\Plugin\ScopeProvider\DynamicScopeProvider;
+use Drupal\simple_oauth\Plugin\ScopeProviderManagerInterface;
 use Drupal\simple_oauth\Plugin\Field\FieldType\Oauth2ScopeReferenceItemListInterface;
 use Drupal\user\RoleInterface;
 use Drupal\user\UserInterface;
 use Drupal\xinshi_api\Access\OAuthPermissionCachePolicy;
 use Drupal\xinshi_api\Access\OAuthAccessPolicyProcessor;
 use Drupal\xinshi_api\XinshiApiServiceProvider;
+use Drupal\xinshi_api\Cache\Context\OAuthScopeReferencesCacheContext;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Bridge\PsrHttpMessage\HttpMessageFactoryInterface;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\DependencyInjection\Reference;
 
 /** Exercises the real permission processor, OAuth policies and cache contexts. */
 final class OAuthPermissionCacheTest extends TestCase {
@@ -61,6 +70,10 @@ final class OAuthPermissionCacheTest extends TestCase {
     $container = new ContainerBuilder();
     $container->set('current_user', $this->current);
     $container->register('access_policy.simple_oauth', Oauth2AccessPolicy::class);
+    $container->register('cache_context.oauth2_scopes', Oauth2ScopeCacheContext::class);
+    $container->register('simple_oauth.oauth2_scope.provider.factory', Oauth2ScopeProviderFactory::class);
+    $container->register('simple_oauth.oauth2_scope.provider', Oauth2ScopeProvider::class)
+      ->setFactory([new Reference('simple_oauth.oauth2_scope.provider.factory'), 'get']);
     $container->register('simple_oauth.access_policy.user_roles', DecoratedUserRolesAccessPolicy::class);
     (new XinshiApiServiceProvider())->alter($container);
     $contexts = [
@@ -69,6 +82,7 @@ final class OAuthPermissionCacheTest extends TestCase {
       'user.is_super_user' => new IsSuperUserCacheContext($this->current),
       'oauth2_scopes' => new Oauth2ScopeCacheContext($this->current),
       'user.xinshi_permission_roles' => $container->get('cache_context.user.xinshi_permission_roles'),
+      OAuthScopeReferencesCacheContext::ID => $container->get('cache_context.' . OAuthScopeReferencesCacheContext::ID),
     ];
     foreach ($contexts as $id => $context) {
       $container->set('cache_context.' . $id, $context);
@@ -105,7 +119,15 @@ final class OAuthPermissionCacheTest extends TestCase {
     $this->processor->addAccessPolicy(new SuperUserAccessPolicy());
     $rolePolicyClass = $container->getDefinition('simple_oauth.access_policy.user_roles')->getClass();
     $this->processor->addAccessPolicy(new $rolePolicyClass(new UserRolesAccessPolicy($entities), $entities, $this->createMock(ConfigInstallerInterface::class)));
-    $this->processor->addAccessPolicy(new Oauth2AccessPolicy($provider, $entities));
+    $config = $this->createMock(ImmutableConfig::class);
+    $config->method('get')->with('scope_provider')->willReturn('dynamic');
+    $configFactory = $this->createMock(ConfigFactoryInterface::class);
+    $configFactory->method('get')->willReturn($config);
+    $scopeManager = $this->createMock(ScopeProviderManagerInterface::class);
+    $scopeManager->method('getDefinition')->willReturn(['class' => DynamicScopeProvider::class,
+      'adapter_class' => Oauth2ScopeEntityAdapter::class]);
+    $scopePolicyClass = $container->getDefinition('access_policy.simple_oauth')->getClass();
+    $this->processor->addAccessPolicy(new $scopePolicyClass($provider, $entities, $configFactory, $scopeManager));
     $this->processor->addAccessPolicy($container->get('xinshi_api.oauth_permission_cache_policy'));
   }
 
@@ -195,6 +217,17 @@ final class OAuthPermissionCacheTest extends TestCase {
     $this->current->setAccount($account);
     for ($index = 0; $index < 20; $index++) {
       $this->assertTrue($account->hasPermission('access content'));
+      $this->assertTrue($account->hasPermission('view site ai usage'));
+      $this->assertFalse($account->hasPermission('administer xinshi_ai'));
+    }
+  }
+
+  public function testCachedPermissionChecksDoNotLoadScopeEntities(): void {
+    $account = $this->account(FALSE, ['reporting']);
+    $this->current->setAccount($account);
+    $this->assertTrue($account->hasPermission('view site ai usage'));
+    $account->getToken()->get('scopes')->expects($this->never())->method('getScopes');
+    for ($index = 0; $index < 20; $index++) {
       $this->assertTrue($account->hasPermission('view site ai usage'));
       $this->assertFalse($account->hasPermission('administer xinshi_ai'));
     }
@@ -349,6 +382,7 @@ final class OAuthPermissionCacheTest extends TestCase {
     }
     $scopes = $this->createMock(Oauth2ScopeReferenceItemListInterface::class);
     $scopes->method('getScopes')->willReturn($scopeItems);
+    $scopes->method('getValue')->willReturn(array_map(static fn($name) => ['scope_id' => $name], $scopeNames));
     $token = $this->createMock(Oauth2TokenInterface::class);
     $token->method('get')->willReturnMap([['client', $client], ['auth_user_id', $authUser], ['scopes', $scopes]]);
     $token->method('getRoles')->willReturn($scopeNames ? ['authenticated', 'webmaster'] : ['authenticated']);

@@ -11,6 +11,12 @@ use Drupal\xinshi_api\Access\OAuthAccessPolicyProcessor;
 use Drupal\xinshi_api\Access\OAuthUserRolesAccessPolicy;
 use Drupal\xinshi_api\Cache\Context\OAuthAccountCacheContext;
 use Drupal\xinshi_api\Cache\Context\OAuthPermissionRolesCacheContext;
+use Drupal\xinshi_api\Cache\Context\OAuthScopeReferencesCacheContext;
+use Drupal\xinshi_api\Access\OAuthScopeAccessPolicy;
+use Drupal\simple_oauth\Access\Oauth2AccessPolicy;
+use Drupal\simple_oauth\Oauth2ScopeProvider;
+use Drupal\simple_oauth\Oauth2ScopeProviderFactory;
+use Drupal\simple_oauth\Cache\Oauth2ScopeCacheContext;
 use Symfony\Component\DependencyInjection\Reference;
 
 /**
@@ -24,6 +30,23 @@ final class XinshiApiServiceProvider extends ServiceProviderBase {
   public function alter(ContainerBuilder $container): void {
     if (!$container->hasDefinition('access_policy.simple_oauth')) {
       return;
+    }
+    $scopeFactory = $container->hasDefinition('simple_oauth.oauth2_scope.provider')
+      ? $container->getDefinition('simple_oauth.oauth2_scope.provider')->getFactory() : NULL;
+    if ($container->getDefinition('access_policy.simple_oauth')->getClass() === Oauth2AccessPolicy::class
+      && is_array($scopeFactory) && count($scopeFactory) === 2
+      && $container->hasDefinition('cache_context.oauth2_scopes')
+      && $container->getDefinition('cache_context.oauth2_scopes')->getClass() === Oauth2ScopeCacheContext::class
+      && $container->hasDefinition('simple_oauth.oauth2_scope.provider.factory')
+      && $container->getDefinition('simple_oauth.oauth2_scope.provider.factory')->getClass() === Oauth2ScopeProviderFactory::class
+      && $container->getDefinition('simple_oauth.oauth2_scope.provider')->getClass() === Oauth2ScopeProvider::class
+      && (string) $scopeFactory[0] === 'simple_oauth.oauth2_scope.provider.factory'
+      && $scopeFactory[1] === 'get') {
+      $container->getDefinition('access_policy.simple_oauth')->setClass(OAuthScopeAccessPolicy::class)
+        ->addArgument(new Reference('config.factory'))
+        ->addArgument(new Reference('plugin.manager.scope_provider'));
+      $container->register('cache_context.' . OAuthScopeReferencesCacheContext::ID, OAuthScopeReferencesCacheContext::class)
+        ->addArgument(new Reference('current_user'))->addTag('cache.context');
     }
     $container->register('cache_context.xinshi_oauth_account', OAuthAccountCacheContext::class)
       ->addArgument(new Reference('current_user'))
