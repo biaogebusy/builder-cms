@@ -243,6 +243,7 @@ try {
   if ($json_only) {
     check(!\Drupal::moduleHandler()->moduleExists('xinshi_ai'), 'JSON writes do not require the AI module');
     require __DIR__ . '/page-json-http.php';
+    require __DIR__ . '/component-json-http.php';
     echo 'Isolated JSON HTTP checks passed: ' . $checks . '.' . PHP_EOL;
     return;
   }
@@ -381,6 +382,7 @@ NGINX);
   require __DIR__ . '/page-read-http.php';
   require __DIR__ . '/page-json-http.php';
   require __DIR__ . '/page-translation-http.php';
+  require __DIR__ . '/component-json-http.php';
   echo 'Isolated HTTP authentication checks passed: ' . $checks . '.' . PHP_EOL;
 }
 finally {
