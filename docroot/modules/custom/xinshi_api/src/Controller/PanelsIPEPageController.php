@@ -79,13 +79,26 @@ class PanelsIPEPageController extends ControllerBase {
       return [];
     }
     try {
-      $input = json_decode($content, TRUE, 512, JSON_THROW_ON_ERROR);
+      $input = json_decode($content, FALSE, 512, JSON_THROW_ON_ERROR);
     }
     catch (\JsonException $error) {
       throw new PageDraftException('invalid_input', 422);
     }
-    if (!is_array($input) || !str_starts_with(ltrim($content), '{')) {
+    if (!$input instanceof \stdClass) {
       throw new PageDraftException('invalid_input', 422);
+    }
+    $input = (array) $input;
+    // Normalize only the write envelope; component JSON must retain its types.
+    if (is_array($input['body'] ?? NULL)) {
+      foreach ($input['body'] as $key => $row) {
+        if ($row instanceof \stdClass) {
+          $row = (array) $row;
+          if (($row['attributes'] ?? NULL) instanceof \stdClass) {
+            $row['attributes'] = (array) $row['attributes'];
+          }
+          $input['body'][$key] = $row;
+        }
+      }
     }
     return $input;
   }
@@ -314,7 +327,7 @@ class PanelsIPEPageController extends ControllerBase {
         'type' => $block->bundle(),
         'langcode' => $block->language()->getId(),
         'attributes' => [
-          'body' => Json::decode(htmlspecialchars_decode($block->get('body')->value)) ?? Json::decode($block->get('body')->value),
+          'body' => json_decode(htmlspecialchars_decode($block->get('body')->value)) ?? json_decode($block->get('body')->value),
         ],
       ];
     }

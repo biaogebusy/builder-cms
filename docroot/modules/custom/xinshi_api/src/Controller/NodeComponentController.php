@@ -69,7 +69,9 @@ class NodeComponentController extends XinshiApiControllerBase {
         if (!array_key_exists($cid, $types)) {
           continue;
         }
-        if ($content = json_decode($entity->get('body')->value, 1)) {
+        $content = json_decode($entity->get('body')->value);
+        // Keep empty-component filtering without flattening nested JSON objects into arrays.
+        if ($content && (array) $content) {
           $types[$cid]['child'][] = [
             'id' => $entity->id(),
             'uuid' => $entity->uuid(),

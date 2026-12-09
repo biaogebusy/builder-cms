@@ -126,7 +126,8 @@ function status(array $response, int $expected, string $description): array {
 }
 
 $roles_only = ($argv[1] ?? '') === 'roles';
-\Drupal::service('module_installer')->install($roles_only ? ['language'] : ['language', 'xinshi_ai', 'metatag']);
+$json_only = ($argv[1] ?? '') === 'json';
+\Drupal::service('module_installer')->install($roles_only || $json_only ? ['language'] : ['language', 'xinshi_ai', 'metatag']);
 $credentials_path = $fixture . '/auth-fixture.json';
 if (!is_file($credentials_path)) {
   Role::create(['id' => 'http_author', 'label' => 'HTTP fixture author', 'permissions' => [
@@ -237,6 +238,13 @@ try {
   if ($roles_only) {
     require __DIR__ . '/roles-http.php';
     echo 'Isolated role-list HTTP checks passed: ' . $checks . '.' . PHP_EOL;
+    return;
+  }
+  if ($json_only) {
+    check(!\Drupal::moduleHandler()->moduleExists('xinshi_ai'), 'JSON writes do not require the AI module');
+    require __DIR__ . '/page-json-http.php';
+    require __DIR__ . '/component-json-http.php';
+    echo 'Isolated JSON HTTP checks passed: ' . $checks . '.' . PHP_EOL;
     return;
   }
   $paths = [
@@ -372,7 +380,9 @@ NGINX);
     'Rejected and validation-only requests created no additional page or image job entities');
   check(\Drupal::queue('xinshi_ai_image_job')->numberOfItems() === 0, 'No provider work was enqueued');
   require __DIR__ . '/page-read-http.php';
+  require __DIR__ . '/page-json-http.php';
   require __DIR__ . '/page-translation-http.php';
+  require __DIR__ . '/component-json-http.php';
   echo 'Isolated HTTP authentication checks passed: ' . $checks . '.' . PHP_EOL;
 }
 finally {

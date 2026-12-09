@@ -224,7 +224,7 @@ class PageWriteService {
         throw new PageDraftException('invalid_input', 422, 'component_storage_missing');
       }
       $body = $row['attributes']['body'];
-      $block->set('body', ['value' => is_array($body)
+      $block->set('body', ['value' => is_array($body) || $body instanceof \stdClass
         ? json_encode($body, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) : $body, 'format' => 'json']);
       $block->set('reusable', FALSE);
       $blocks[] = $block;
@@ -315,7 +315,8 @@ class PageWriteService {
       if (!is_array($row) || ($row['type'] ?? 'json') !== 'json' ||
         (isset($row['uuid']) && !is_string($row['uuid'])) ||
         !is_array($row['attributes'] ?? NULL) || !array_key_exists('body', $row['attributes']) ||
-        (!is_array($row['attributes']['body']) && !is_string($row['attributes']['body']))) {
+        (!is_array($row['attributes']['body']) && !$row['attributes']['body'] instanceof \stdClass &&
+          !is_string($row['attributes']['body']))) {
         throw new PageDraftException('invalid_input', 422);
       }
     }

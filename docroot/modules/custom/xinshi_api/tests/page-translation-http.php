@@ -59,6 +59,7 @@ $translatedBody = [
   'type' => 'custom-template', 'api' => '',
   'html' => "<style>\n.tp-feature{background:#222220;}\n@media(max-width:959px){.tp-feature{padding:16px;}}\n</style>\n<section class=\"tp-feature\"><img src=\"https://example.test/asset\" alt=\"Original alt\" /><h2>Europe&rsquo;s Bid for AI Dominance</h2></section>",
   'js' => NULL,
+  'style' => new stdClass(), 'items' => [],
 ];
 $input = ['title' => 'Figma - AI生成', 'body' => [['type' => 'json', 'attributes' => ['body' => $translatedBody]]]];
 $sourceBody = ['type' => 'custom-template', 'html' => '<section>保留原文</section>', 'js' => NULL];
@@ -114,7 +115,8 @@ foreach ([
   check($saved->hasTranslation('en'), $label . ' persists the English translation');
   $english = $saved->getTranslation('en');
   check($english->label() === ($copy ? '中文原页' : $input['title']), $label . ' preserves the requested title');
-  check(json_decode(translationBlock($english)->get('body')->value, TRUE) === ($copy ? $sourceBody : $translatedBody),
+  check(json_decode(translationBlock($english)->get('body')->value) ==
+    json_decode(json_encode($copy ? $sourceBody : $translatedBody)),
     $label . ' preserves all component content');
   $after = $saved->getTranslation('zh-hans')->toArray();
   // A translation save advances the shared revision metadata, not source fields.
