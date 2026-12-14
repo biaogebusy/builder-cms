@@ -22,13 +22,13 @@ final class CreditResponseSubscriber implements EventSubscriberInterface {
   public function exception(ExceptionEvent $event): void {
     if (!preg_match('@/api/v3/credits(/|$)@', $event->getRequest()->getPathInfo())) return;
     $error = $event->getThrowable();
-    if (!$error instanceof CreditException && !$error instanceof HttpExceptionInterface) {
+    $status = $error instanceof CreditException ? $error->status :
+      ($error instanceof HttpExceptionInterface ? $error->getStatusCode() : 503);
+    if ($status >= 500) {
       // Raw database messages can include financial notes or source references.
       $this->logger->error('Credit request failed with @class (code @code).',
         ['@class' => $error::class, '@code' => $error->getCode()]);
     }
-    $status = $error instanceof CreditException ? $error->status :
-      ($error instanceof HttpExceptionInterface ? $error->getStatusCode() : 503);
     $code = $error instanceof CreditException ? $error->reason : match ($status) {
       400, 405, 413, 415 => 'invalid_query', 401, 403 => 'permission_denied',
       404 => 'credits_unavailable', default => 'credits_unavailable',
@@ -48,7 +48,8 @@ final class CreditResponseSubscriber implements EventSubscriberInterface {
 
   /** {@inheritdoc} */
   public static function getSubscribedEvents(): array {
-    return [KernelEvents::EXCEPTION => ['exception', 40], KernelEvents::RESPONSE => ['response', -1000]];
+    // Handle credit failures before core exception logging (priority 50).
+    return [KernelEvents::EXCEPTION => ['exception', 60], KernelEvents::RESPONSE => ['response', -1000]];
   }
 
 }
