@@ -61,7 +61,6 @@ use Drupal\entity_share\EntityShareInterface;
  *     "authorized_users",
  *   },
  *   links = {
- *     "canonical" = "/admin/config/services/entity_share/channel/{channel}",
  *     "add-form" = "/admin/config/services/entity_share/channel/add",
  *     "edit-form" = "/admin/config/services/entity_share/channel/{channel}/edit",
  *     "delete-form" = "/admin/config/services/entity_share/channel/{channel}/delete",
