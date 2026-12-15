@@ -15,6 +15,7 @@ use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\Render\RenderContext;
 use Drupal\Core\Render\RendererInterface;
 use Drupal\Core\Session\AccountInterface;
+use Drupal\node\NodeInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 
@@ -48,6 +49,9 @@ class PageJsonResponseBuilder {
       return $this->response(JsonAPIUtil::notFound(), $metadata->setCacheMaxAge(0), 404);
     }
     $access = $entity->access('view', $this->account, TRUE);
+    if ($entity instanceof NodeInterface && $request->query->has('revision')) {
+      $access = $access->andIf($entity->access('view revision', $this->account, TRUE));
+    }
     $metadata->addCacheableDependency($entity)->addCacheableDependency($access);
     if (!$access->isAllowed()) {
       return $this->response(JsonAPIUtil::accessDenied(), $metadata->setCacheMaxAge(0), $public ? 404 : 200);

@@ -110,9 +110,26 @@ if ($operation === 'run') {
   check($french_hit['data'] === $french['data'] && $french_hit['renders'] === $english['renders'], 'French variant can be reused independently');
   step('mutate', ['target' => 'revision']);
   $current = step('read', ['page' => 'host']);
-  $historical = step('read', ['page' => 'host', 'query' => ['revision' => $ids['host_revision']]]);
+  foreach ([[], ['public' => FALSE], ['public' => 'false']] as $query) {
+    foreach ([[], ['account' => 'author']] as $account) {
+      $denied = step('read', $account + ['page' => 'host', 'query' => $query + ['revision' => $ids['host_revision']]]);
+      check($denied['data'] === ['denied' => TRUE] && $denied['max_age'] === 0,
+        'Historical read requires revision permission independently of the public flag');
+    }
+  }
+  $historical = step('read', ['page' => 'host', 'account' => 'admin', 'query' => ['revision' => $ids['host_revision']]]);
   check($current['data']['title'] === 'Views host revised' && $historical['data']['title'] === 'Views host', 'Current and historical revision requests keep separate output');
   check(step('read', ['page' => 'host'])['data'] === $current['data'], 'Historical cache warmup does not replace the current page');
+  foreach ([[], ['account' => 'author']] as $account) {
+    check(step('read', $account + ['page' => 'host', 'query' => ['revision' => $ids['host_revision']]])['data'] === ['denied' => TRUE],
+      'Privileged historical reads do not authorize another account');
+  }
+  step('mutate', ['target' => 'revision_permission', 'value' => TRUE]);
+  check(step('read', ['page' => 'host', 'account' => 'author', 'query' => ['revision' => $ids['host_revision']]])['data']['title'] === 'Views host',
+    'Bundle revision permission allows a non-administrator to read history');
+  step('mutate', ['target' => 'revision_permission', 'value' => FALSE]);
+  check(step('read', ['page' => 'host', 'account' => 'author', 'query' => ['revision' => $ids['host_revision']]])['data'] === ['denied' => TRUE],
+    'Revoking revision permission denies the same account after an authorized read');
 
   $a = step('read', ['page' => 'a']);
   $b = step('read', ['page' => 'b']);
@@ -345,6 +362,13 @@ elseif ($operation === 'mutate') {
       $page = Node::load($ids['host']);
       $page->setNewRevision(TRUE);
       $page->setTitle('Views host revised')->save();
+      break;
+
+    case 'revision_permission':
+      $role = Role::load('cache_author');
+      if ($options['value']) $role->grantPermission('view cache_host revisions');
+      else $role->revokePermission('view cache_host revisions');
+      $role->save();
       break;
 
     case 'row_age':
