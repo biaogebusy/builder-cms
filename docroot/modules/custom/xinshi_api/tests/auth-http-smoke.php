@@ -51,6 +51,17 @@ if (\Drupal::database()->getConnectionOptions()['database'] !== $fixture . '/sit
   throw new RuntimeException('Unexpected database; refusing fixture setup.');
 }
 
+if (($argv[1] ?? '') === 'public-config-upgrade') {
+  $sandbox = [];
+  $batches = 0;
+  do {
+    xinshi_api_update_10006($sandbox);
+    $batches++;
+  } while (($sandbox['#finished'] ?? 0) < 1);
+  echo json_encode(['batches' => $batches]) . PHP_EOL;
+  exit;
+}
+
 // Mutations between HTTP requests need a separate kernel too: core deduplicates
 // cache-tag invalidations within a request, so repeated parent-process saves
 // would not model two administrator requests correctly.
@@ -87,7 +98,7 @@ function check(bool $condition, string $description): void {
 }
 
 /** Sends one HTTP request without exposing credentials in diagnostics. */
-function http(string $method, string $path, ?string $jar = NULL, ?string $bearer = NULL, ?string $csrf = NULL, string $body = 'null', int $port = 8080): array {
+function http(string $method, string $path, ?string $jar = NULL, ?string $bearer = NULL, ?string $csrf = NULL, string $body = 'null', int $port = 8080, string $content_type = 'application/json'): array {
   $curl = curl_init('http://127.0.0.1:' . $port . $path);
   $headers = ['Accept: application/json'];
   if ($bearer !== NULL) {
@@ -97,7 +108,7 @@ function http(string $method, string $path, ?string $jar = NULL, ?string $bearer
     $headers[] = 'X-CSRF-Token: ' . $csrf;
   }
   if ($method !== 'GET') {
-    $headers[] = 'Content-Type: application/json';
+    $headers[] = 'Content-Type: ' . $content_type;
     curl_setopt($curl, CURLOPT_POSTFIELDS, $body);
   }
   if ($jar !== NULL) {
@@ -127,7 +138,8 @@ function status(array $response, int $expected, string $description): array {
 
 $roles_only = ($argv[1] ?? '') === 'roles';
 $json_only = ($argv[1] ?? '') === 'json';
-\Drupal::service('module_installer')->install($roles_only || $json_only ? ['language'] : ['language', 'xinshi_ai', 'metatag']);
+$public_config_only = ($argv[1] ?? '') === 'public-config';
+\Drupal::service('module_installer')->install($roles_only || $json_only || $public_config_only ? ['language'] : ['language', 'xinshi_ai', 'metatag']);
 $credentials_path = $fixture . '/auth-fixture.json';
 if (!is_file($credentials_path)) {
   Role::create(['id' => 'http_author', 'label' => 'HTTP fixture author', 'permissions' => [
@@ -235,6 +247,11 @@ try {
   check($sessions['admin']['csrf'] !== $sessions['second_admin']['csrf'], 'Two sessions for one account have distinct CSRF tokens');
   $admin = $sessions['admin'];
   $ordinary = $sessions['ordinary'];
+  if ($public_config_only) {
+    require __DIR__ . '/public-config-http.php';
+    echo 'Isolated public config HTTP checks passed: ' . $checks . '.' . PHP_EOL;
+    return;
+  }
   if ($roles_only) {
     require __DIR__ . '/roles-http.php';
     echo 'Isolated role-list HTTP checks passed: ' . $checks . '.' . PHP_EOL;
@@ -244,6 +261,7 @@ try {
     check(!\Drupal::moduleHandler()->moduleExists('xinshi_ai'), 'JSON writes do not require the AI module');
     require __DIR__ . '/page-json-http.php';
     require __DIR__ . '/component-json-http.php';
+    require __DIR__ . '/public-config-http.php';
     echo 'Isolated JSON HTTP checks passed: ' . $checks . '.' . PHP_EOL;
     return;
   }
@@ -383,6 +401,7 @@ NGINX);
   require __DIR__ . '/page-json-http.php';
   require __DIR__ . '/page-translation-http.php';
   require __DIR__ . '/component-json-http.php';
+  require __DIR__ . '/public-config-http.php';
   echo 'Isolated HTTP authentication checks passed: ' . $checks . '.' . PHP_EOL;
 }
 finally {
