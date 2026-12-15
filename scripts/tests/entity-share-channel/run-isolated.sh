@@ -17,5 +17,6 @@ tar -cf - vendor composer.json composer.lock docroot/autoload.php docroot/index.
   docroot/modules/custom/xinshi_chat/tests/install-fixture.php | docker cp - "$channel_container":/app
 docker exec "$channel_container" php -l /app/docroot/modules/contrib/entity_share/modules/entity_share_server/src/Entity/Channel.php
 docker exec "$channel_container" php -l /app/scripts/tests/entity-share-channel/integration.php
+docker exec -e COMPOSER_ALLOW_SUPERUSER=1 -w /app "$channel_container" composer dump-autoload --no-interaction
 docker exec -e XINSHI_CHAT_ISOLATED_TEST=1 "$channel_container" php -d extension=pdo_sqlite \
   /app/scripts/tests/entity-share-channel/integration.php

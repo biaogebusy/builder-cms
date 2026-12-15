@@ -54,4 +54,7 @@ check(!$channel->access('update', $restricted) && !$channel->access('delete', $r
 check((new ReflectionClass(\Darabonba\OpenApi\OpenApiClient::class))->getFileName()
   === $root . '/vendor/alibabacloud/darabonba-openapi/src/OpenApiClient.php',
   'Composer retains the existing OpenAPI client implementation');
+check(class_exists(\Drupal\DrupalInstalled::class)
+  && str_contains(\Drupal\Core\Site\Settings::getApcuPrefix('channel-test', $root), \Drupal\DrupalInstalled::VERSIONS_HASH),
+  'Drupal cache namespaces retain the installed package fingerprint');
 echo 'Channel list checks: ' . $checks . PHP_EOL;
