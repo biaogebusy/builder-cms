@@ -1,0 +1,17 @@
+{
+    "_hash": "57fe1f6c375a60697e3c106f8a76f4ba38cb9e03c6d64c7893d423b4f7e4cdfa",
+    "patches": {
+        "drupal/entity_share": [
+            {
+                "package": "drupal/entity_share",
+                "description": "Remove the channel canonical link without a view route",
+                "url": "patches/entity-share-channel-canonical.patch",
+                "sha256": "bae93a81882eb6c439bf6008485787e3de30d1082597a4d463bcb17abd406e01",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:patches.json"
+                }
+            }
+        ]
+    }
+}

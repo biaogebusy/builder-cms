@@ -1,0 +1,10 @@
+--- a/modules/entity_share_server/src/Entity/Channel.php
++++ b/modules/entity_share_server/src/Entity/Channel.php
+@@ -61,7 +61,6 @@
+  *     "authorized_users",
+  *   },
+  *   links = {
+- *     "canonical" = "/admin/config/services/entity_share/channel/{channel}",
+  *     "add-form" = "/admin/config/services/entity_share/channel/add",
+  *     "edit-form" = "/admin/config/services/entity_share/channel/{channel}/edit",
+  *     "delete-form" = "/admin/config/services/entity_share/channel/{channel}/delete",

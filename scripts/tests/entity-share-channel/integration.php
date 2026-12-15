@@ -6,7 +6,7 @@ use Drupal\node\Entity\NodeType;
 use Drupal\user\Entity\{Role, User};
 
 // Reuse the guarded installer; only a fresh network-isolated source copy is allowed.
-$root = dirname(__DIR__, 7);
+$root = dirname(__DIR__, 3);
 require $root . '/docroot/modules/custom/xinshi_chat/tests/install-fixture.php';
 \Drupal::service('module_installer')->install(['node', 'entity_share_server']);
 NodeType::create(['type' => 'channel_test', 'name' => 'Synthetic channel content'])->save();
@@ -51,4 +51,7 @@ $restricted->save();
 check($channel->access('update', $admin), 'Channel administrator retains update access');
 check(!$channel->access('update', $restricted) && !$channel->access('delete', $restricted),
   'User without channel administration permission cannot modify channels');
+check((new ReflectionClass(\Darabonba\OpenApi\OpenApiClient::class))->getFileName()
+  === $root . '/vendor/alibabacloud/darabonba-openapi/src/OpenApiClient.php',
+  'Composer retains the existing OpenAPI client implementation');
 echo 'Channel list checks: ' . $checks . PHP_EOL;
