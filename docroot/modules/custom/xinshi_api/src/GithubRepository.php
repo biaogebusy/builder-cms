@@ -5,11 +5,16 @@ namespace Drupal\xinshi_api;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Cache\Cache;
 use Drupal\Core\Cache\CacheBackendInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
 use Drupal\Core\Lock\LockBackendInterface;
+use Drupal\Core\Session\AnonymousUserSession;
+use Drupal\node\NodeInterface;
+use Drupal\path_alias\AliasManagerInterface;
 use GuzzleHttp\ClientInterface;
 use GuzzleHttp\Psr7\Utils;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /** Shares anonymous public GitHub metadata and retains the last successful count. */
 final class GithubRepository {
@@ -23,6 +28,8 @@ final class GithubRepository {
     private readonly TimeInterface $time,
     private readonly LockBackendInterface $lock,
     private readonly LoggerInterface $logger,
+    private readonly AliasManagerInterface $aliases,
+    private readonly EntityTypeManagerInterface $entities,
   ) {}
 
   /** Returns public display fields, or NULL when no successful observation exists. */
@@ -32,6 +39,7 @@ final class GithubRepository {
       throw new BadRequestHttpException('Invalid GitHub repository name.');
     }
     $name = strtolower($owner . '/' . $repo);
+    $this->assertConfigured($name);
     $key = 'xinshi_api:github:' . $name;
     $now = $this->time->getCurrentTime();
     $saved = $this->cache->get($key);
@@ -89,6 +97,35 @@ final class GithubRepository {
     finally {
       $this->lock->release($key);
     }
+  }
+
+  /** Only published, anonymously readable core configuration can authorize a repository. */
+  private function assertConfigured(string $name): void {
+    $path = $this->aliases->getPathByAlias('/core/base');
+    $core = preg_match('#^/node/(\d+)$#D', $path, $match)
+      ? $this->entities->getStorage('node')->load($match[1]) : NULL;
+    if ($core instanceof NodeInterface) {
+      $anonymous = new AnonymousUserSession();
+      foreach ($core->getTranslationLanguages() as $langcode => $language) {
+        $translation = $core->getTranslation($langcode);
+        if (!$translation->isPublished() || !$translation->access('view', $anonymous)
+          || !$translation->hasField('body')) {
+          continue;
+        }
+        $body = $translation->get('body');
+        if (!$body->access('view', $anonymous)) {
+          continue;
+        }
+        $config = json_decode($body->getValue()[0]['value'] ?? '', TRUE);
+        $github = $config['github'] ?? NULL;
+        if (is_array($github) && ($github['enable'] ?? FALSE) === TRUE
+          && is_string($github['owner'] ?? NULL) && is_string($github['repo'] ?? NULL)
+          && strtolower($github['owner'] . '/' . $github['repo']) === $name) {
+          return;
+        }
+      }
+    }
+    throw new NotFoundHttpException('Repository is not enabled in public site configuration.');
   }
 
 }

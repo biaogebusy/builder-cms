@@ -5,7 +5,13 @@ namespace Drupal\Tests\xinshi_api\Unit;
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Cache\CacheBackendInterface;
 use Drupal\Core\Cache\MemoryBackend;
+use Drupal\Core\Entity\EntityStorageInterface;
+use Drupal\Core\Entity\EntityTypeManagerInterface;
+use Drupal\Core\Field\FieldItemListInterface;
+use Drupal\Core\Language\Language;
 use Drupal\Core\Lock\LockBackendInterface;
+use Drupal\node\NodeInterface;
+use Drupal\path_alias\AliasManagerInterface;
 use Drupal\xinshi_api\GithubRepository;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
@@ -16,6 +22,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /** Tests shared public star counts without any provider credentials. */
 final class GithubRepositoryTest extends TestCase {
@@ -28,6 +35,14 @@ final class GithubRepositoryTest extends TestCase {
   private array $history = [];
   private int $now = 1000;
   private bool $available = TRUE;
+  private AliasManagerInterface $aliases;
+  private EntityTypeManagerInterface $entities;
+  private bool $enabled = TRUE;
+  private bool $published = TRUE;
+  private bool $public = TRUE;
+  private bool $publicBody = TRUE;
+  private string $configuredRepo = 'repo';
+  private string $corePath = '/node/1';
 
   protected function setUp(): void {
     $this->time = $this->createMock(TimeInterface::class);
@@ -40,11 +55,29 @@ final class GithubRepositoryTest extends TestCase {
     $handler = HandlerStack::create($this->responses);
     $handler->push(Middleware::history($this->history));
     $this->http = new Client(['handler' => $handler]);
+    $this->aliases = $this->createMock(AliasManagerInterface::class);
+    $this->aliases->method('getPathByAlias')->willReturnCallback(fn() => $this->corePath);
+    $field = $this->createMock(FieldItemListInterface::class);
+    $field->method('access')->willReturnCallback(fn() => $this->publicBody);
+    $field->method('getValue')->willReturnCallback(fn() => [['value' => json_encode([
+      'github' => ['enable' => $this->enabled, 'owner' => 'acme', 'repo' => $this->configuredRepo],
+    ])]]);
+    $core = $this->createMock(NodeInterface::class);
+    $core->method('getTranslationLanguages')->willReturn(['en' => new Language(['id' => 'en'])]);
+    $core->method('getTranslation')->willReturn($core);
+    $core->method('isPublished')->willReturnCallback(fn() => $this->published);
+    $core->method('access')->willReturnCallback(fn() => $this->public);
+    $core->method('hasField')->willReturn(TRUE);
+    $core->method('get')->with('body')->willReturn($field);
+    $storage = $this->createMock(EntityStorageInterface::class);
+    $storage->method('load')->willReturn($core);
+    $this->entities = $this->createMock(EntityTypeManagerInterface::class);
+    $this->entities->method('getStorage')->with('node')->willReturn($storage);
   }
 
   private function reader(?CacheBackendInterface $cache = NULL): GithubRepository {
     return new GithubRepository($this->http, $cache ?? $this->cache, $this->time,
-      $this->lock, new NullLogger());
+      $this->lock, new NullLogger(), $this->aliases, $this->entities);
   }
 
   private function response(int $stars): Response {
@@ -108,7 +141,7 @@ final class GithubRepositoryTest extends TestCase {
     $this->now += 86400;
     $this->available = FALSE;
     $this->assertSame(42, $this->reader()->get('acme', 'repo')['stargazers_count']);
-    $this->assertNull($this->reader()->get('acme', 'other'));
+    $this->assertNull($this->reader(new MemoryBackend($this->time))->get('acme', 'repo'));
     $this->assertCount(1, $this->history);
   }
 
@@ -154,6 +187,36 @@ final class GithubRepositoryTest extends TestCase {
   public static function invalidRepositories(): array {
     return [['a/b', 'repo'], ['acme', '..'], ['acme', '.'], ['acme', 'repo?token=secret'],
       [str_repeat('a', 40), 'repo'], ['acme', str_repeat('a', 101)]];
+  }
+
+  #[DataProvider('unavailableConfigurations')]
+  public function testOnlyEnabledPublicSiteConfigurationCanAuthorizeProviderReads(string $property): void {
+    $this->$property = FALSE;
+    $this->responses->append($this->response(42));
+    try {
+      $this->reader()->get('acme', 'repo');
+      $this->fail('Unavailable site configuration must deny the repository.');
+    }
+    catch (NotFoundHttpException) {
+      $this->assertCount(0, $this->history);
+    }
+  }
+
+  public static function unavailableConfigurations(): array {
+    return [['enabled'], ['published'], ['public'], ['publicBody']];
+  }
+
+  public function testConfigurationChangeRevokesAccessEvenWhenAStarCountIsCached(): void {
+    $this->responses->append($this->response(42));
+    $this->reader()->get('acme', 'repo');
+    $this->configuredRepo = 'other';
+    try {
+      $this->reader()->get('acme', 'repo');
+      $this->fail('The previous repository must be denied after configuration changes.');
+    }
+    catch (NotFoundHttpException) {
+      $this->assertCount(1, $this->history);
+    }
   }
 
 }

@@ -212,6 +212,12 @@ foreach (['ordinary', 'admin', 'blocked', 'expired', 'revoked'] as $name) {
 }
 \Drupal::service('router.builder')->rebuild();
 
+if ($github_only) {
+  $github_prepare = TRUE;
+  require __DIR__ . '/github-repository-http.php';
+  unset($github_prepare);
+}
+
 $server = proc_open([PHP_BINARY, '-d', 'extension=pdo_sqlite', '-S', '127.0.0.1:8080', __FILE__], [
   0 => ['file', '/dev/null', 'r'],
   1 => ['file', $fixture . '/auth-http-server.log', 'a'],
