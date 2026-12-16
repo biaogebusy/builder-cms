@@ -139,7 +139,8 @@ function status(array $response, int $expected, string $description): array {
 $roles_only = ($argv[1] ?? '') === 'roles';
 $json_only = ($argv[1] ?? '') === 'json';
 $public_config_only = ($argv[1] ?? '') === 'public-config';
-\Drupal::service('module_installer')->install($roles_only || $json_only || $public_config_only ? ['language'] : ['language', 'xinshi_ai', 'metatag']);
+$github_only = ($argv[1] ?? '') === 'github';
+\Drupal::service('module_installer')->install($roles_only || $json_only || $public_config_only || $github_only ? ['language'] : ['language', 'xinshi_ai', 'metatag']);
 $credentials_path = $fixture . '/auth-fixture.json';
 if (!is_file($credentials_path)) {
   Role::create(['id' => 'http_author', 'label' => 'HTTP fixture author', 'permissions' => [
@@ -247,6 +248,11 @@ try {
   check($sessions['admin']['csrf'] !== $sessions['second_admin']['csrf'], 'Two sessions for one account have distinct CSRF tokens');
   $admin = $sessions['admin'];
   $ordinary = $sessions['ordinary'];
+  if ($github_only) {
+    require __DIR__ . '/github-repository-http.php';
+    echo 'Isolated public GitHub HTTP checks passed: ' . $checks . '.' . PHP_EOL;
+    return;
+  }
   if ($public_config_only) {
     require __DIR__ . '/public-config-http.php';
     echo 'Isolated public config HTTP checks passed: ' . $checks . '.' . PHP_EOL;
