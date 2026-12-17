@@ -175,5 +175,61 @@ $state = (new FormState())->setValues(array_replace($values, ['clear_gateway_key
   'aliyun' => ['base_url' => '', 'api_key' => '', 'clear_key' => TRUE]]));
 $form->submitForm($built, $state);
 check(!$vault->has('xinshi') && !$vault->has('aliyun'), 'Explicit clears remove both stored keys.');
+$search = \Drupal::service('xinshi_ai.web_search_credentials');
+$figma = \Drupal::service('xinshi_ai.figma_vault');
+$hints = [
+  'gateway' => ['synthetic-hint-gateway-key', ['gateway', 'key_configured']],
+  'aliyun' => ['synthetic-hint-aliyun-key', ['aliyun', 'configured']],
+  'search' => ['synthetic-hint-search-key', ['harness', 'web_search', 'configured']],
+  'figma' => ['<abc-hidden-figma-secret-xyz>', ['harness', 'mcp', 'figma', 'configured']],
+];
+$vault->set($hints['gateway'][0], 'xinshi');
+$vault->set($hints['aliyun'][0], 'aliyun');
+$search->set($hints['search'][0]);
+$figma->set('client_secret', ['value' => $hints['figma'][0]]);
+$hinted = $form->buildForm([], new FormState());
+foreach ($hints as $name => [$key, $path]) {
+  $item = $hinted;
+  foreach ($path as $part) { $item = $item[$part]; }
+  $markup = (string) $item['#markup'];
+  $mask = substr($key, 0, 4) . '********' . substr($key, -4);
+  check(html_entity_decode($markup, ENT_QUOTES | ENT_HTML5) === '已配置：' . $mask,
+    "$name shows only four leading and four trailing characters with a fixed mask.");
+  check(!str_contains(serialize($hinted), $key), "$name is absent from the complete form state.");
+}
+check(!str_contains((string) $hinted['harness']['mcp']['figma']['configured']['#markup'], '<abc'),
+  'Secret hint characters are HTML-escaped.');
+\Drupal::service('current_user')->setAccount($admin);
+$processed = \Drupal::formBuilder()->getForm(SettingsForm::class);
+$html = (string) \Drupal::service('renderer')->renderInIsolation($processed);
+foreach ($hints as $name => [$key]) {
+  check(!str_contains(html_entity_decode($html, ENT_QUOTES | ENT_HTML5), $key),
+    "$name is absent from the rendered administrator form.");
+}
+foreach (['tiny', '123456789012345', '1234567890123456'] as $key) {
+  $search->set($key);
+  $hinted = $form->buildForm([], new FormState());
+  $expected = strlen($key) < 16 ? '********' : '1234********3456';
+  check((string) $hinted['harness']['web_search']['configured']['#markup'] === '已配置：' . $expected,
+    'Secrets shorter than sixteen characters reveal no characters.');
+}
+\Drupal::keyValue('xinshi_ai.suppliers')->set('xinshi', 'corrupt');
+$hinted = $form->buildForm([], new FormState());
+check((string) $hinted['gateway']['key_configured']['#markup'] === '已配置，密钥暂不可读取',
+  'An unreadable saved key leaves the administrator form usable.');
+new Settings($overrides);
+$overrideForm = new SettingsForm($factory, \Drupal::service('config.typed'), $overridden, $vault);
+$hinted = $overrideForm->buildForm([], new FormState());
+check((string) $hinted['gateway']['key_configured']['#markup'] === '已配置：synt********-key',
+  'The displayed gateway hint identifies the effective deployment override.');
+check((string) $hinted['aliyun']['configured']['#markup'] === '未配置',
+  'An empty deployment override does not display the inactive stored key.');
+new Settings($settings);
+$search->delete();
+$figma->delete('client_secret');
+$hinted = $form->buildForm([], new FormState());
+check((string) $hinted['harness']['web_search']['configured']['#markup'] === '未配置' &&
+  (string) $hinted['harness']['mcp']['figma']['configured']['#markup'] === '未配置',
+  'Cleared search and Figma keys no longer display hints.');
 echo "Supplier configuration: $checks checks passed.\n";
 $complete = TRUE;

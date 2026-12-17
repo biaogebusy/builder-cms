@@ -60,6 +60,8 @@ final class HarnessSettingsTest extends TestCase {
     $container->set('xinshi_ai.product_documents', $documents);
     $private = $this->createMock(\Drupal\Core\PrivateKey::class);
     $private->method('get')->willReturn('synthetic-private-key');
+    $container->set('xinshi_ai.figma_vault', new \Drupal\xinshi_ai\Service\FigmaVault(
+      new \Drupal\Core\KeyValueStore\KeyValueMemoryFactory(), $private));
     $container->set('xinshi_ai.web_search_credentials', new \Drupal\xinshi_ai\Service\ApiKeyVault(
       new \Drupal\Core\KeyValueStore\KeyValueMemoryFactory(), $private));
     $supplierKeys = new \Drupal\xinshi_ai\Service\ApiKeyVault(new \Drupal\Core\KeyValueStore\KeyValueMemoryFactory(), $private, 'xinshi_ai.suppliers');

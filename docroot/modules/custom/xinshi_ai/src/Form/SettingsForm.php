@@ -8,6 +8,7 @@ use Drupal\Core\Form\ConfigFormBase;
 use Drupal\Core\Form\FormStateInterface;
 use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Config\TypedConfigManagerInterface;
+use Drupal\Core\StringTranslation\TranslatableMarkup;
 use Drupal\xinshi_ai\Service\ApiKeyVault;
 use Drupal\xinshi_ai\Service\SupplierConfiguration;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -75,7 +76,8 @@ final class SettingsForm extends ConfigFormBase {
     ];
     $form['gateway']['key_configured'] = [
       '#type' => 'item', '#title' => $this->t('密钥状态'),
-      '#markup' => $this->suppliers->hasKey('xinshi') ? $this->t('已配置') : $this->t('未配置'),
+      '#markup' => $this->keyStatus($this->suppliers->hasKey('xinshi'),
+        fn() => $this->suppliers->apiKey('xinshi')),
     ];
     $form['gateway']['clear_gateway_key'] = [
       '#type' => 'checkbox', '#title' => $this->t('清除已保存的网关密钥'),
@@ -98,7 +100,8 @@ final class SettingsForm extends ConfigFormBase {
       'api_key' => ['#type' => 'password', '#title' => $this->t('阿里云 API key'), '#maxlength' => 4096,
         '#description' => $this->t('填写完整 OpenAI 兼容版本路径，密钥留空保留已保存值。')],
       'configured' => ['#type' => 'item', '#title' => $this->t('密钥状态'),
-        '#markup' => $this->suppliers->hasKey('aliyun') ? $this->t('已配置') : $this->t('未配置')],
+        '#markup' => $this->keyStatus($this->suppliers->hasKey('aliyun'),
+          fn() => $this->suppliers->apiKey('aliyun'))],
       'clear_key' => ['#type' => 'checkbox', '#title' => $this->t('清除已保存的阿里云密钥')],
     ];
 
@@ -165,6 +168,11 @@ final class SettingsForm extends ConfigFormBase {
         '#type' => 'password', '#title' => $this->t('Figma Client Secret'), '#maxlength' => 4096,
         '#description' => $this->t('留空保留已保存密钥。密钥加密保存在 Drupal，不进入配置导出。Figma 应用需启用 file_content:read 和 current_user:read 权限。'),
       ],
+      'configured' => [
+        '#type' => 'item', '#title' => $this->t('密钥状态'),
+        '#markup' => $this->keyStatus(\Drupal::service('xinshi_ai.figma_vault')->has('client_secret'),
+          fn() => \Drupal::service('xinshi_ai.figma_vault')->get('client_secret')['value'] ?? ''),
+      ],
       'clear_secret' => [
         '#type' => 'checkbox', '#title' => $this->t('清除已保存的 Figma Client Secret'),
         '#description' => $this->t('清除密钥时需同时关闭 Figma 读取，或填写新密钥。'),
@@ -189,8 +197,8 @@ final class SettingsForm extends ConfigFormBase {
       ],
       'configured' => [
         '#type' => 'item', '#title' => $this->t('密钥状态'),
-        '#markup' => \Drupal::service('xinshi_ai.web_search_credentials')->has()
-          ? $this->t('已配置') : $this->t('未配置'),
+        '#markup' => $this->keyStatus(\Drupal::service('xinshi_ai.web_search_credentials')->has(),
+          fn() => \Drupal::service('xinshi_ai.web_search_credentials')->get()),
       ],
       'clear_key' => ['#type' => 'checkbox', '#title' => $this->t('清除已保存的 DeepSeek API Key'),
         '#description' => $this->t('清除后，联网搜索和语音识别均不可用。')],
@@ -293,6 +301,26 @@ final class SettingsForm extends ConfigFormBase {
     ];
 
     return parent::buildForm($form, $form_state);
+  }
+
+  /** Returns a server-generated hint without putting the saved secret in the form. */
+  private function keyStatus(bool $configured, callable $read): TranslatableMarkup {
+    if (!$configured) {
+      return $this->t('未配置');
+    }
+    try {
+      $key = $read();
+      if (!is_string($key) || $key === '') {
+        return $this->t('已配置，密钥暂不可读取');
+      }
+      // A fixed mask conceals length; short secrets reveal no characters.
+      $masked = mb_strlen($key) < 16 ? '********'
+        : mb_substr($key, 0, 4) . '********' . mb_substr($key, -4);
+      return $this->t('已配置：@key', ['@key' => $masked]);
+    }
+    catch (\Throwable) {
+      return $this->t('已配置，密钥暂不可读取');
+    }
   }
 
   /**
