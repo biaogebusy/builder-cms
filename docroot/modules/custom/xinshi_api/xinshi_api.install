@@ -142,3 +142,49 @@ function xinshi_api_update_10005() {
     $config->set('type_settings.transitions.publish.from', $from)->save();
   }
 }
+
+/**
+ * Remove deprecated GitHub credentials from current and historical public JSON.
+ */
+function xinshi_api_update_10006(&$sandbox) {
+  $sandbox += ['table' => 0, 'offset' => 0];
+  $table = ['node__body', 'node_revision__body'][$sandbox['table']];
+  $database = \Drupal::database();
+  $rows = [];
+  if ($database->schema()->tableExists($table)) {
+    $query = $database->select($table, 'body')->fields('body', [
+      'entity_id', 'revision_id', 'langcode', 'delta', 'deleted', 'body_value',
+    ])->condition('bundle', 'json')->range($sandbox['offset'], 100);
+    foreach (['entity_id', 'revision_id', 'langcode', 'delta', 'deleted'] as $key) {
+      $query->orderBy($key);
+    }
+    $rows = $query->execute()->fetchAll();
+  }
+  $changed = [];
+  foreach ($rows as $row) {
+    if ($row->body_value === NULL) {
+      continue;
+    }
+    $value = \Drupal\xinshi_api\JsonAPIUtil::removeGithubToken($row->body_value);
+    if ($value === $row->body_value) {
+      continue;
+    }
+    $update = $database->update($table)->fields(['body_value' => $value]);
+    foreach (['entity_id', 'revision_id', 'langcode', 'delta', 'deleted'] as $key) {
+      $update->condition($key, $row->$key);
+    }
+    $update->execute();
+    $changed[] = $row->entity_id;
+  }
+  if ($changed) {
+    $changed = array_unique($changed);
+    \Drupal::entityTypeManager()->getStorage('node')->resetCache($changed);
+    \Drupal\Core\Cache\Cache::invalidateTags(array_map(static fn($id) => 'node:' . $id, $changed));
+  }
+  $sandbox['offset'] += count($rows);
+  if (count($rows) < 100) {
+    $sandbox['table']++;
+    $sandbox['offset'] = 0;
+  }
+  $sandbox['#finished'] = $sandbox['table'] === 2 ? 1 : 0.5;
+}

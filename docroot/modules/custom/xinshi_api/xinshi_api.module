@@ -6,6 +6,24 @@ use Drupal\Core\Entity\EntityInterface;
 use Drupal\Core\Field\FieldDefinitionInterface;
 use Drupal\Core\Field\FieldItemListInterface;
 use Drupal\Core\Entity\Display\EntityViewDisplayInterface;
+use Drupal\node\NodeInterface;
+use Drupal\xinshi_api\JsonAPIUtil;
+
+/**
+ * Implements hook_node_presave().
+ */
+function xinshi_api_node_presave(NodeInterface $node) {
+  if ($node->bundle() !== 'json' || !$node->hasField('body')) {
+    return;
+  }
+  foreach ($node->getTranslationLanguages() as $language) {
+    foreach ($node->getTranslation($language->getId())->get('body') as $body) {
+      if (is_string($body->value)) {
+        $body->value = JsonAPIUtil::removeGithubToken($body->value);
+      }
+    }
+  }
+}
 
 /**
  * Implements hook_entity_create_access().

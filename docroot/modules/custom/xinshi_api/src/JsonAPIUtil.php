@@ -9,6 +9,22 @@ use Drupal\taxonomy\Entity\Term;
 
 class JsonAPIUtil {
 
+  /** Removes a deprecated service credential while retaining public JSON fields. */
+  public static function removeGithubToken(string $value): string {
+    try {
+      $config = json_decode($value, FALSE, 512, JSON_THROW_ON_ERROR);
+    }
+    catch (\JsonException) {
+      return $value;
+    }
+    if (!$config instanceof \stdClass || !isset($config->github) ||
+        !$config->github instanceof \stdClass || !property_exists($config->github, 'token')) {
+      return $value;
+    }
+    unset($config->github->token);
+    return json_encode($config, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+  }
+
   /**
    * Return entity form request.
    * @param bool $load_entity

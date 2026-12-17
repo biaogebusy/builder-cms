@@ -97,6 +97,18 @@ xinshi_api.v3.statistics.user.register:
     _auth: [ 'oauth2', 'cookie' ]
   methods: [ GET ]
 
+xinshi_api.v3.github.repository:
+  path: '/api/v3/github/repository/{owner}/{repo}'
+  defaults:
+    _controller: '\Drupal\xinshi_api\Controller\GithubRepositoryController::repository'
+  requirements:
+    _access: 'TRUE'
+    owner: '[A-Za-z0-9][A-Za-z0-9-]{0,38}'
+    repo: '[A-Za-z0-9_.-]{1,100}'
+  methods: [ GET ]
+  options:
+    no_cache: TRUE
+
 xinshi_api.v3.landingPage.builder:
   path: '/api/v3/landingPage/builder'
   defaults:

@@ -62,6 +62,17 @@ final class ApiV3RoutesTest extends TestCase {
     return dirname(__DIR__, 3);
   }
 
+  public function testGithubMetadataRouteIsPublicReadOnlyAndUsesTheServiceCache(): void {
+    $routes = Yaml::parseFile($this->modulePath() . '/xinshi_api.routing.yml');
+    $route = $routes['xinshi_api.v3.github.repository'];
+    $this->assertSame('/api/v3/github/repository/{owner}/{repo}', $route['path']);
+    $this->assertSame(['GET'], $route['methods']);
+    $this->assertSame('TRUE', $route['requirements']['_access']);
+    $this->assertTrue($route['options']['no_cache']);
+    $this->assertArrayNotHasKey('_permission', $route['requirements']);
+    $this->assertArrayNotHasKey('_csrf_request_header_token', $route['requirements']);
+  }
+
   public function testEndpointsRouteToControllersWithoutRestPermission(): void {
     $routes = Yaml::parseFile($this->modulePath() . '/xinshi_api.routing.yml');
     foreach (self::ENDPOINTS as $route => [$path, $requirements]) {
