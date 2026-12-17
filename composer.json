@@ -51,7 +51,6 @@
         "drupal/crop": "^2.4",
         "drupal/ctools": "^4.0",
         "drupal/devel": "^5.4",
-        "drupal/devel_php": "^2.0",
         "drupal/diff": "^2.0@beta",
         "drupal/dropzonejs": "^2.11",
         "drupal/dynamic_entity_reference": "^3.2",
