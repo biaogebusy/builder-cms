@@ -92,11 +92,13 @@ class ExpiredCollector {
    *
    * @param \Drupal\Core\Session\AccountInterface $account
    *   The account.
+   * @param bool $include_refresh
+   *   Whether credential changes also invalidate this account's refresh tokens.
    *
    * @return \Drupal\simple_oauth\Entity\Oauth2TokenInterface[]
    *   The tokens.
    */
-  public function collectForAccount(AccountInterface $account): array {
+  public function collectForAccount(AccountInterface $account, bool $include_refresh = FALSE): array {
     $token_storage = $this->entityTypeManager->getStorage('oauth2_token');
     $client_storage = $this->entityTypeManager->getStorage('consumer');
     $clients = [];
@@ -104,7 +106,9 @@ class ExpiredCollector {
     $query = $token_storage->getQuery();
     $query->accessCheck();
     $query->condition('auth_user_id', $account->id());
-    $query->condition('bundle', 'refresh_token', '!=');
+    if (!$include_refresh) {
+      $query->condition('bundle', 'refresh_token', '!=');
+    }
     $entity_ids = $query->execute();
     $output = $entity_ids
       ? array_values($token_storage->loadMultiple(array_values($entity_ids)))

@@ -1,0 +1,33 @@
+diff --git a/src/ExpiredCollector.php b/src/ExpiredCollector.php
+index 6723c593e..4350ebbf1 100644
+--- a/src/ExpiredCollector.php
++++ b/src/ExpiredCollector.php
+@@ -94,2 +94,4 @@ public function collect(int $limit = 0): array {
+    *   The account.
++   * @param bool $include_refresh
++   *   Whether credential changes also invalidate this account's refresh tokens.
+    *
+@@ -98,3 +100,3 @@ public function collect(int $limit = 0): array {
+    */
+-  public function collectForAccount(AccountInterface $account): array {
++  public function collectForAccount(AccountInterface $account, bool $include_refresh = FALSE): array {
+     $token_storage = $this->entityTypeManager->getStorage('oauth2_token');
+@@ -106,3 +108,5 @@ public function collectForAccount(AccountInterface $account): array {
+     $query->condition('auth_user_id', $account->id());
+-    $query->condition('bundle', 'refresh_token', '!=');
++    if (!$include_refresh) {
++      $query->condition('bundle', 'refresh_token', '!=');
++    }
+     $entity_ids = $query->execute();
+diff --git a/src/TokenExpiryTriggerHandler.php b/src/TokenExpiryTriggerHandler.php
+index 936ab5189..3677a56ae 100644
+--- a/src/TokenExpiryTriggerHandler.php
++++ b/src/TokenExpiryTriggerHandler.php
+@@ -54,3 +54,6 @@ public function handleCron(): void {
+   public function handleUserUpdate(UserInterface $user): void {
+-    $this->collector->deleteMultipleTokens($this->collector->collectForAccount($user));
++    $original = $user->getOriginal();
++    $invalidate_refresh = $original !== NULL &&
++      ($original->getPassword() !== $user->getPassword() || ($original->isActive() && !$user->isActive()));
++    $this->collector->deleteMultipleTokens($this->collector->collectForAccount($user, $invalidate_refresh));
+   }

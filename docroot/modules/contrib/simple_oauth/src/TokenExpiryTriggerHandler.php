@@ -52,7 +52,10 @@ class TokenExpiryTriggerHandler implements TokenExpiryTriggerHandlerInterface {
    * {@inheritdoc}
    */
   public function handleUserUpdate(UserInterface $user): void {
-    $this->collector->deleteMultipleTokens($this->collector->collectForAccount($user));
+    $original = $user->getOriginal();
+    $invalidate_refresh = $original !== NULL &&
+      ($original->getPassword() !== $user->getPassword() || ($original->isActive() && !$user->isActive()));
+    $this->collector->deleteMultipleTokens($this->collector->collectForAccount($user, $invalidate_refresh));
   }
 
   /**

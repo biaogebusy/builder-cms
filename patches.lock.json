@@ -1,5 +1,5 @@
 {
-    "_hash": "57fe1f6c375a60697e3c106f8a76f4ba38cb9e03c6d64c7893d423b4f7e4cdfa",
+    "_hash": "f5d50a261dcef1386c94e3b8879c5a9274e7e2645a7b4d8ede0c1d9e9ebca3a0",
     "patches": {
         "drupal/entity_share": [
             {
@@ -7,6 +7,18 @@
                 "description": "Remove the channel canonical link without a view route",
                 "url": "patches/entity-share-channel-canonical.patch",
                 "sha256": "bae93a81882eb6c439bf6008485787e3de30d1082597a4d463bcb17abd406e01",
+                "depth": 1,
+                "extra": {
+                    "provenance": "patches-file:patches.json"
+                }
+            }
+        ],
+        "drupal/simple_oauth": [
+            {
+                "package": "drupal/simple_oauth",
+                "description": "Revoke account refresh tokens after password changes or blocking",
+                "url": "patches/simple-oauth-account-refresh-revocation.patch",
+                "sha256": "0fd5f9486f0601008dce8de45f11573031d7d53fbe7323e71ca9be86b720a858",
                 "depth": 1,
                 "extra": {
                     "provenance": "patches-file:patches.json"
