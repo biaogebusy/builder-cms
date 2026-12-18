@@ -9,7 +9,6 @@ use Drupal\default_admin\Settings;
 use Drupal\Component\Render\FormattableMarkup;
 use Drupal\Core\Asset\AssetQueryStringInterface;
 use Drupal\Core\Extension\ThemeExtensionList;
-use Drupal\Core\Extension\ThemeHandlerInterface;
 use Drupal\Core\Hook\Attribute\Hook;
 use Drupal\Core\Render\Element;
 use Drupal\Core\Security\TrustedCallbackInterface;
@@ -25,7 +24,6 @@ class ThemeHooks implements TrustedCallbackInterface {
    */
   public function __construct(
     protected readonly ThemeExtensionList $themeExtensionList,
-    protected readonly ThemeHandlerInterface $themeHandler,
     protected readonly RequestStack $requestStack,
     protected readonly AssetQueryStringInterface $assetQueryString,
   ) {}
@@ -42,20 +40,6 @@ class ThemeHooks implements TrustedCallbackInterface {
       'textFormat',
       'verticalTabs',
     ];
-  }
-
-  /**
-   * Implements hook_css_alter().
-   *
-   * Set admin CSS on top of all other CSS files.
-   */
-  #[Hook('css_alter')]
-  public function cssAlter(array &$css): void {
-    // The admin-custom.css file should be loaded just after admin.css file.
-    $custom_css = 'public://admin-custom.css';
-    if (isset($css[$custom_css])) {
-      $css[$custom_css]['group'] = 201;
-    }
   }
 
   /**
@@ -117,33 +101,6 @@ class ThemeHooks implements TrustedCallbackInterface {
   }
 
   /**
-   * Implements hook_library_info_alter().
-   */
-  #[Hook('library_info_alter')]
-  public function libraryInfoAlter(array &$libraries, string $extension): void {
-    if ($extension === 'toolbar') {
-      $gin_info = $this->themeHandler->listInfo()['default_admin']->info;
-      $path_prefix = '/core/themes/default_admin/';
-      $gin_toolbar_overrides = $gin_info['libraries-override']['toolbar/toolbar'];
-      foreach ($gin_toolbar_overrides['css'] as $concern => $overrides) {
-        foreach ($gin_toolbar_overrides['css'][$concern] as $key => $value) {
-          $config = $libraries['toolbar']['css'][$concern][$key];
-          $libraries['toolbar']['css'][$concern][$path_prefix . $value] = $config;
-          unset($libraries['toolbar']['css'][$concern][$key]);
-        }
-      }
-      $gin_toolbar_menu_overrides = $gin_info['libraries-override']['toolbar/toolbar.menu'];
-      foreach ($gin_toolbar_menu_overrides['css'] as $concern => $overrides) {
-        foreach ($gin_toolbar_menu_overrides['css'][$concern] as $key => $value) {
-          $config = $libraries['toolbar.menu']['css'][$concern][$key];
-          $libraries['toolbar.menu']['css'][$concern][$path_prefix . $value] = $config;
-          unset($libraries['toolbar.menu']['css'][$concern][$key]);
-        }
-      }
-    }
-  }
-
-  /**
    * Implements hook_page_attachments_alter().
    */
   #[Hook('page_attachments_alter')]
@@ -188,11 +145,6 @@ class ThemeHooks implements TrustedCallbackInterface {
 
     // Attach sticky library.
     $page['#attached']['library'][] = 'default_admin/sticky';
-
-    // Custom CSS file.
-    if (file_exists('public://admin-custom.css')) {
-      $page['#attached']['library'][] = 'default_admin/admin_custom_css';
-    }
 
     $settings = Settings::getInstance();
     // Expose theme settings to JS.

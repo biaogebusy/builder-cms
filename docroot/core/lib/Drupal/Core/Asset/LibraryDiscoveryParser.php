@@ -34,7 +34,7 @@ class LibraryDiscoveryParser {
   ) {
     if (!isset($yamlCacheCollector)) {
       $this->yamlCacheCollector = \Drupal::service('libraries.parsing_cache');
-      @trigger_error('Calling ' . __METHOD__ . '() without the $yamlCacheCollector argument is deprecated in drupal:11.4.0 and it will be required in drupal:12.0.0. See https://www.drupal.org/project/drupal/issues/3486503', E_USER_DEPRECATED);
+      @trigger_error('Calling ' . __METHOD__ . '() without the $yamlCacheCollector argument is deprecated in drupal:11.4.0 and it will be required in drupal:12.0.0. See https://www.drupal.org/node/3593451', E_USER_DEPRECATED);
     }
   }
 
@@ -117,23 +117,45 @@ class LibraryDiscoveryParser {
         ];
       }
 
+      // Default aggregate_target to FALSE if it's not set.
+      foreach (['css', 'js'] as $type) {
+        if (!isset($library['aggregate_target'][$type])) {
+          $library['aggregate_target'][$type] = FALSE;
+        }
+      }
+
       foreach (['js', 'css', 'fonts'] as $type) {
         // Prepare (flatten) the SMACSS-categorized definitions.
         // @todo After Asset(ic) changes, retain the definitions as-is and
         //   properly resolve dependencies for all (css) libraries per category,
         //   and only once prior to rendering out an HTML page.
         if ($type == 'css' && !empty($library[$type])) {
+          assert(static::validateCssLibrary($library[$type]) !== 3, 'CSS file options must be an array. Use {} when no options are needed. See https://www.drupal.org/node/2274843.');
           assert(static::validateCssLibrary($library[$type]) < 2, 'CSS files should be specified as key/value pairs, where the values are configuration options. See https://www.drupal.org/node/2274843.');
           assert(static::validateCssLibrary($library[$type]) === 0, 'CSS must be nested under a category. See https://www.drupal.org/node/2274843.');
           foreach ($library[$type] as $category => $files) {
             $category_weight = 'CSS_' . strtoupper($category);
             assert(defined($category_weight), 'Invalid CSS category: ' . $category . '. See https://www.drupal.org/node/2274843.');
             foreach ($files as $source => $options) {
-              if (!isset($options['weight'])) {
+              if (isset($options['weight'])) {
+                @trigger_error('Setting a custom weight for CSS files is deprecated in drupal:11.5.0 and is removed in drupal:13.0.0. Use library dependencies or before/after declarations instead. See https://www.drupal.org/node/3467489', E_USER_DEPRECATED);
+                // Negative weights for CSS were previously used to put files
+                // before core libraries that set their own negative weights,
+                // but now that the core weights are removed, this can create
+                // CSS ordering bugs. Completely ignore negative weights in
+                // addition to triggering the deprecation. On the other hand,
+                // positive weights while not supported from 13.0.0 are less
+                // likely to create bugs, so continue to respect those for now.
+                if ($options['weight'] < 0) {
+                  $options['weight'] = 0;
+                }
+              }
+              else {
                 $options['weight'] = 0;
               }
               // Apply the corresponding weight defined by CSS_* constants.
               $options['weight'] += constant($category_weight);
+              $options['category'] = $category;
               $library[$type][$source] = $options;
             }
             unset($library[$type][$category]);
@@ -145,9 +167,14 @@ class LibraryDiscoveryParser {
           if (!is_array($options)) {
             $options = [];
           }
-          if ($type == 'js' && isset($options['weight']) && $options['weight'] > 0) {
-            throw new \UnexpectedValueException("The $extension/$id library defines a positive weight for '$source'. Only negative weights are allowed (but should be avoided). Instead of a positive weight, specify accurate dependencies for this library.");
+          if ($type == 'js' && isset($options['weight'])) {
+            if ($options['weight'] > 0) {
+              throw new \UnexpectedValueException("The $extension/$id library defines a positive weight for '$source'. Only negative weights are allowed (but should be avoided). Instead of a positive weight, specify accurate dependencies for this library.");
+            }
+            $options['weight'] = 0;
+            @trigger_error('Setting a custom weight for JavaScript files is deprecated in drupal:11.5.0 and is removed in drupal:13.0.0. Use library dependencies or before/after declarations instead. See https://www.drupal.org/node/3467489', E_USER_DEPRECATED);
           }
+
           // Unconditionally apply default groups for the defined asset files.
           // The library system is a dependency management system. Each library
           // properly specifies its dependencies instead of relying on a custom
@@ -278,6 +305,13 @@ class LibraryDiscoveryParser {
    *   - The root libraries directory.
    *   - A libraries directory in the selected installation profile, for
    *     example: profiles/my_install_profile/libraries.
+   * - aggregate_target: an array with css and js keys, that creates a unique
+   *   CSS or JavaScript aggregate, either for the individual library when set
+   *   to TRUE, or when set to an arbitrary string, or for any libraries where
+   *   the aggregate_target string matches. This allows the aggregate to be
+   *   loaded in isolation from other libraries on the page, improving browser
+   *   and CDN cache hit rates. The CSS and JavaScript keys function
+   *   independently so that the behavior can be set per asset type.
    * - dependencies: A list of libraries this library depends on.
    * - version: The library version. The string "VERSION" can be used to mean
    *   the current Drupal core version.
@@ -579,6 +613,7 @@ class LibraryDiscoveryParser {
    *     - 0 if the library definition is valid
    *     - 1 if the library definition has improper nesting
    *     - 2 if the library definition specifies files as an array
+   *     - 3 if the library definition is missing options for a file
    */
   public static function validateCssLibrary($library) {
     $categories = [];
@@ -589,6 +624,9 @@ class LibraryDiscoveryParser {
       }
       $categories[] = $category;
       foreach ($files as $options) {
+        if ($options === NULL) {
+          return 3;
+        }
         if (!is_array($options)) {
           return 1;
         }

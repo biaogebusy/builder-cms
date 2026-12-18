@@ -72,6 +72,12 @@ class WorkspaceManager implements WorkspaceManagerInterface {
     if (!isset($this->activeWorkspace)) {
       $request = $this->requestStack->getCurrentRequest();
 
+      // Early middlewares can trigger alias lookups before a request is on the
+      // stack. No workspace can be negotiated yet, so don't cache the result.
+      if (!$request) {
+        return NULL;
+      }
+
       foreach ($this->negotiators as $negotiator) {
         if ($negotiator->applies($request)) {
           if ($workspace_id = $negotiator->getActiveWorkspaceId($request)) {
@@ -183,14 +189,16 @@ class WorkspaceManager implements WorkspaceManagerInterface {
     if ($should_switch_workspace) {
       $this->doSwitchWorkspace($workspace, TRUE);
     }
-    $result = $function();
 
-    // Switch back if needed.
-    if ($should_switch_workspace) {
-      $this->doSwitchWorkspace($previous_active_workspace, TRUE);
+    try {
+      return $function();
     }
-
-    return $result;
+    finally {
+      // Switch back if needed, even when the callback throws an exception.
+      if ($should_switch_workspace) {
+        $this->doSwitchWorkspace($previous_active_workspace, TRUE);
+      }
+    }
   }
 
   /**
@@ -203,14 +211,16 @@ class WorkspaceManager implements WorkspaceManagerInterface {
     if ($previous_active_workspace) {
       $this->doSwitchWorkspace(NULL, TRUE);
     }
-    $result = $function();
 
-    // Switch back if needed.
-    if ($previous_active_workspace) {
-      $this->doSwitchWorkspace($previous_active_workspace, TRUE);
+    try {
+      return $function();
     }
-
-    return $result;
+    finally {
+      // Switch back if needed, even when the callback throws an exception.
+      if ($previous_active_workspace) {
+        $this->doSwitchWorkspace($previous_active_workspace, TRUE);
+      }
+    }
   }
 
   /**

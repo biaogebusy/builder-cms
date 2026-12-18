@@ -746,6 +746,32 @@ class EntityQueryTest extends EntityKernelTestBase {
   }
 
   /**
+   * Tests an AND group of OR groups on a multi-value field.
+   */
+  public function testAndGroupOfOrGroupsOnMultiValueField(): void {
+    foreach ([$this->figures, $this->figuresUnlimited] as $field_name) {
+      $query = $this->storage->getQuery()->accessCheck(FALSE);
+
+      $red_or_square = $query->orConditionGroup()
+        ->condition("$field_name.color", 'red')
+        ->condition("$field_name.shape", 'square');
+      $blue_or_hexagon = $query->orConditionGroup()
+        ->condition("$field_name.color", 'blue')
+        ->condition("$field_name.shape", 'hexagon');
+      $and = $query->andConditionGroup()
+        ->condition($red_or_square)
+        ->condition($blue_or_hexagon);
+
+      $this->queryResults = $query
+        ->condition($and)
+        ->sort('revision_id')
+        ->execute();
+      // Only entities that match both OR groups should be found.
+      $this->assertResult(3, 7, 11, 15);
+    }
+  }
+
+  /**
    * Tests that condition count returns expected number of conditions.
    */
   public function testConditionCount(): void {
@@ -1190,6 +1216,58 @@ class EntityQueryTest extends EntityKernelTestBase {
   }
 
   /**
+   * Tests that array keys cannot inject SQL.
+   */
+  public function testCaseInsensitiveInWithAssociativeArrayKeys(): void {
+    $bundle = $this->randomMachineName();
+    EntityTestHelper::createBundle($bundle, entity_type: 'entity_test_mulrev');
+
+    $field_storage = FieldStorageConfig::create([
+      'field_name' => 'field_ci',
+      'entity_type' => 'entity_test_mulrev',
+      'type' => 'string',
+      'cardinality' => 1,
+      'translatable' => FALSE,
+      'settings' => [
+        'case_sensitive' => FALSE,
+      ],
+    ]);
+    $field_storage->save();
+
+    FieldConfig::create([
+      'field_storage' => $field_storage,
+      'bundle' => $bundle,
+    ])->save();
+
+    $entity = EntityTestMulRev::create([
+      'type' => $bundle,
+      'name' => $this->randomMachineName(),
+      'langcode' => 'en',
+      'field_ci' => 'Needle',
+    ]);
+    $entity->save();
+
+    $result = $this->storage
+      ->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('field_ci', [
+        "evil) OR 1=1 --" => 'needle',
+        "x'); DROP TABLE {entity_test_mulrev} --" => 'NEEDLE',
+      ], 'IN')
+      ->execute();
+    $this->assertCount(1, $result);
+    $this->assertSame([(string) $entity->getRevisionId() => (string) $entity->id()], $result);
+
+    // Verify the table still exists.
+    $second = $this->storage
+      ->getQuery()
+      ->accessCheck(FALSE)
+      ->condition('field_ci', ['needle'], 'IN')
+      ->execute();
+    $this->assertCount(1, $second);
+  }
+
+  /**
    * Tests base fields with multiple columns.
    */
   public function testBaseFieldMultipleColumns(): void {
@@ -1601,7 +1679,7 @@ class EntityQueryTest extends EntityKernelTestBase {
    */
   public function testAccessCheckSpecified(): void {
     $this->expectException(QueryException::class);
-    $this->expectExceptionMessage('Entity queries must explicitly set whether the query should be access checked or not. See Drupal\Core\Entity\Query\QueryInterface::accessCheck().');
+    $this->expectExceptionMessageIs('Entity queries must explicitly set whether the query should be access checked or not. See Drupal\Core\Entity\Query\QueryInterface::accessCheck().');
     // We are purposely testing an entity query without access check, so we need
     // to tell PHPStan to ignore this.
     // @phpstan-ignore-next-line

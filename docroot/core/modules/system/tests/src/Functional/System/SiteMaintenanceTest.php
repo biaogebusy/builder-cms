@@ -80,7 +80,7 @@ class SiteMaintenanceTest extends BrowserTestBase {
     $this->assertSession()->pageTextContains('Visitors will only see the maintenance mode message. Only users with the "Use the site in maintenance mode" permission will be able to access the site. Authorized users can log in directly via the user login page.');
     $this->assertSession()->linkExists('permission');
     $this->assertSession()->linkByHrefExists(Url::fromRoute('user.admin_permissions')->toString());
-    $this->assertSession()->linkExists('user login');
+    $this->assertSession()->linkExists('user login page');
     $this->assertSession()->linkByHrefExists(Url::fromRoute('user.login')->toString());
 
     $this->drupalGet(Url::fromRoute('user.page'));
@@ -176,11 +176,7 @@ class SiteMaintenanceTest extends BrowserTestBase {
     $this->submitForm([], 'Log in');
     $this->assertSession()->pageTextContains($user_message);
 
-    // Check if title displays in Olivero on maintenance page.
-    \Drupal::service('theme_installer')->install(['olivero']);
-    $this->config('system.theme')->set('default', 'olivero')->save();
-
-    // Logout and verify that offline message is displayed in Olivero.
+    // Logout and verify that offline message is displayed.
     $this->drupalLogout();
     $this->drupalGet('');
     $this->assertEquals('Site under maintenance', $this->cssSelect('main h1')[0]->getText());

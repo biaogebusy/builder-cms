@@ -151,7 +151,7 @@ class FileThemeHooks {
         $descriptions[] = $this->t('Unlimited number of files can be uploaded to this field.');
       }
       else {
-        $descriptions[] = $this->formatPlural($cardinality, 'One file only.', 'Maximum @count files.');
+        $descriptions[] = $this->formatPlural($cardinality, '@count file only.', 'Maximum @count files.');
       }
     }
 
@@ -282,7 +282,9 @@ class FileThemeHooks {
 
       // Arrange the row with the rest of the rendered columns.
       if ($element['#display_field']) {
-        unset($widget['display']['#title']);
+        // Keep the checkbox's label for assistive technology. The column
+        // header already shows "Display", so the label is only hidden visually.
+        $widget['display']['#title_display'] = 'invisible';
         $row[] = [
           'data' => $widget['display'],
           'class' => ['checkbox'],

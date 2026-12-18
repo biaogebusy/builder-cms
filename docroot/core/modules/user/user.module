@@ -4,12 +4,12 @@
  * @file
  */
 
-use Drupal\Core\Batch\BatchBuilder;
 use Drupal\Core\Render\BubbleableMetadata;
 use Drupal\Core\Session\AccountInterface;
-use Drupal\Core\Session\AnonymousUserSession;
-use Drupal\user\Entity\User;
+use Drupal\user\AccountCancellation;
 use Drupal\user\Hook\UserThemeHooks;
+use Drupal\user\LoginFinalizer;
+use Drupal\user\LogoutFinalizer;
 use Drupal\user\OneTimeAuthentication;
 use Drupal\user\UserInterface;
 
@@ -20,8 +20,14 @@ use Drupal\user\UserInterface;
  * user picture implementations (e.g., Gravatar) should provide their own
  * add/edit/delete forms and populate the 'picture' variable during the
  * preprocess stage.
+ *
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. There
+ *   is no replacement, check the definition directly.
+ *
+ * @see https://www.drupal.org/node/3619932
  */
 function user_picture_enabled() {
+  @trigger_error(__FUNCTION__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. There is no replacement, check the definition directly. See https://www.drupal.org/node/3619932', E_USER_DEPRECATED);
   $field_definitions = \Drupal::service('entity_field.manager')->getFieldDefinitions('user', 'user');
   return isset($field_definitions['user_picture']);
 }
@@ -151,29 +157,16 @@ function template_preprocess_username(&$variables): void {
  * @param \Drupal\user\UserInterface $account
  *   The account to log in.
  *
- * @see hook_user_login()
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use
+ *    \Drupal\user\LoginFinalizer::finalizeLogin() instead.
+ *
+ * @see https://www.drupal.org/node/3379194
  * @see \Drupal\user\Authentication\Provider\Cookie
+ * @see hook_user_login()
  */
 function user_login_finalize(UserInterface $account): void {
-  \Drupal::currentUser()->setAccount($account);
-  \Drupal::logger('user')->info('Session opened for %name.', ['%name' => $account->getAccountName()]);
-  // Update the user table timestamp noting user has logged in.
-  // This is also used to invalidate one-time login links.
-  $account->setLastLoginTime(\Drupal::time()->getRequestTime());
-  \Drupal::entityTypeManager()
-    ->getStorage('user')
-    ->updateLastLoginTimestamp($account);
-
-  // Regenerate the session ID to prevent against session fixation attacks.
-  // This is called before hook_user_login() in case one of those functions
-  // fails or incorrectly does a redirect which would leave the old session
-  // in place.
-  /** @var \Symfony\Component\HttpFoundation\Session\SessionInterface $session */
-  $session = \Drupal::service('session');
-  $session->migrate();
-  $session->set('uid', $account->id());
-  $session->set('check_logged_in', TRUE);
-  \Drupal::moduleHandler()->invokeAll('user_login', [$account]);
+  @trigger_error(__FUNCTION__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use \Drupal\user\LoginFinalizer::finalizeLogin() instead. See https://www.drupal.org/node/3379194', E_USER_DEPRECATED);
+  \Drupal::service(LoginFinalizer::class)->finalizeLogin($account);
 }
 
 /**
@@ -269,47 +262,15 @@ function user_pass_rehash(UserInterface $account, $timestamp) {
  * @param string $method
  *   The account cancellation method to use.
  *
- * @see _user_cancel()
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use
+ *   \Drupal::service(AccountCancellation::class)->cancel() instead.
+ *
+ * @see https://www.drupal.org/node/3620934
+ * @see AccountCancellation::cancelAccount()
  */
 function user_cancel($edit, $uid, $method): void {
-  $account = User::load($uid);
-
-  if (!$account) {
-    \Drupal::messenger()->addError(t('The user account %id does not exist.', ['%id' => $uid]));
-    \Drupal::logger('user')->error('Attempted to cancel non-existing user account: %id.', ['%id' => $uid]);
-    return;
-  }
-
-  // Initialize batch (to set title).
-  $batch_builder = (new BatchBuilder())
-    ->setTitle(t('Cancelling account'));
-  batch_set($batch_builder->toArray());
-
-  // When the 'user_cancel_delete' method is used, user_delete() is called,
-  // which invokes hook_ENTITY_TYPE_predelete() and hook_ENTITY_TYPE_delete()
-  // for the user entity. Modules should use those hooks to respond to the
-  // account deletion.
-  if ($method != 'user_cancel_delete') {
-    // Allow modules to add further sets to this batch.
-    \Drupal::moduleHandler()->invokeAll('user_cancel', [$edit, $account, $method]);
-  }
-
-  // Finish the batch and actually cancel the account.
-  $batch_builder = (new BatchBuilder())
-    ->setTitle(t('Cancelling user account'))
-    ->addOperation('_user_cancel', [$edit, $account, $method]);
-
-  // After cancelling account, ensure that user is logged out.
-  if ($account->id() == \Drupal::currentUser()->id()) {
-    // Batch API stores data in the session, so use the finished operation to
-    // manipulate the current user's session id.
-    $batch_builder->setFinishCallback('_user_cancel_session_regenerate');
-  }
-
-  batch_set($batch_builder->toArray());
-
-  // Batch processing is either handled via Form API or has to be invoked
-  // manually.
+  @trigger_error(__FUNCTION__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use \Drupal::service(AccountCancellation::class)->cancel() instead. See https://www.drupal.org/node/3620934', E_USER_DEPRECATED);
+  \Drupal::service(AccountCancellation::class)->cancel($edit, $uid, $method);
 }
 
 /**
@@ -327,50 +288,15 @@ function user_cancel($edit, $uid, $method): void {
  * @param string $method
  *   The account cancellation method to use.
  *
- * @see user_cancel()
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use
+ *   \Drupal::service(AccountCancellation::class)->cancelAccount() instead.
+ *
+ * @see https://www.drupal.org/node/3620934
+ * @see AccountCancellation::cancel()
  */
 function _user_cancel($edit, $account, $method): void {
-  $logger = \Drupal::logger('user');
-
-  switch ($method) {
-    case 'user_cancel_block':
-    case 'user_cancel_block_unpublish':
-    default:
-      // Send account blocked notification if option was checked.
-      if (!empty($edit['user_cancel_notify'])) {
-        _user_mail_notify('status_blocked', $account);
-      }
-      $account->block();
-      $account->save();
-      \Drupal::messenger()->addStatus(t('Account %name has been disabled.', ['%name' => $account->getDisplayName()]));
-      $logger->notice('Blocked user: %name %email.', [
-        '%name' => $account->getAccountName(),
-        '%email' => '<' . $account->getEmail() . '>',
-      ]);
-      break;
-
-    case 'user_cancel_reassign':
-    case 'user_cancel_delete':
-      // Send account canceled notification if option was checked.
-      if (!empty($edit['user_cancel_notify'])) {
-        _user_mail_notify('status_canceled', $account);
-      }
-      $account->delete();
-      \Drupal::messenger()->addStatus(t('Account %name has been deleted.', ['%name' => $account->getDisplayName()]));
-      $logger->notice('Deleted user: %name %email.', [
-        '%name' => $account->getAccountName(),
-        '%email' => '<' . $account->getEmail() . '>',
-      ]);
-      break;
-  }
-
-  // After cancelling account, ensure that user is logged out. We can't destroy
-  // their session though, as we might have information in it, and we can't
-  // regenerate it because batch API uses the session ID, we will regenerate it
-  // in _user_cancel_session_regenerate().
-  if ($account->id() == \Drupal::currentUser()->id()) {
-    \Drupal::currentUser()->setAccount(new AnonymousUserSession());
-  }
+  @trigger_error(__FUNCTION__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use \Drupal::service(AccountCancellation::class)->cancelAccount() instead. See https://www.drupal.org/node/3620934', E_USER_DEPRECATED);
+  \Drupal::service(AccountCancellation::class)->cancelAccount($edit, $account, $method);
 }
 
 /**
@@ -378,12 +304,15 @@ function _user_cancel($edit, $account, $method): void {
  *
  * Finished batch processing callback for cancelling a user account.
  *
- * @see user_cancel()
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use
+ *   \Drupal\user\AccountCancellation::regenerateSession() instead.
+ *
+ * @see https://www.drupal.org/node/3620934
+ * @see AccountCancellation::cancel()
  */
 function _user_cancel_session_regenerate(): void {
-  // Regenerate the users session instead of calling session_destroy() as we
-  // want to preserve any messages that might have been set.
-  \Drupal::service('session')->migrate();
+  @trigger_error(__FUNCTION__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use \Drupal\user\AccountCancellation::regenerateSession() instead. See https://www.drupal.org/node/3620934', E_USER_DEPRECATED);
+  \Drupal::service(AccountCancellation::class)->regenerateSession();
 }
 
 /**
@@ -394,52 +323,16 @@ function _user_cancel_session_regenerate(): void {
  * @return array
  *   An array containing all account cancellation methods as form elements.
  *
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use
+ *   \Drupal\user\AccountCancellation::cancelMethods() instead.
+ *
+ * @see https://www.drupal.org/node/3620934
  * @see hook_user_cancel_methods_alter()
  * @see user_admin_settings()
  */
 function user_cancel_methods(): array {
-  $user_settings = \Drupal::config('user.settings');
-  $anonymous_name = $user_settings->get('anonymous');
-  $methods = [
-    'user_cancel_block' => [
-      'title' => t('Disable the account and keep its content.'),
-      'description' => t('Your account will be blocked and you will no longer be able to log in. All of your content will remain attributed to your username.'),
-    ],
-    'user_cancel_block_unpublish' => [
-      'title' => t('Disable the account and unpublish its content.'),
-      'description' => t('Your account will be blocked and you will no longer be able to log in. All of your content will be hidden from everyone but administrators.'),
-    ],
-    'user_cancel_reassign' => [
-      'title' => t('Delete the account and make its content belong to the %anonymous-name user. This action cannot be undone.', ['%anonymous-name' => $anonymous_name]),
-      'description' => t('Your account will be removed and all account information deleted. All of your content will be assigned to the %anonymous-name user.', ['%anonymous-name' => $anonymous_name]),
-    ],
-    'user_cancel_delete' => [
-      'title' => t('Delete the account and its content. This action cannot be undone.'),
-      'description' => t('Your account will be removed and all account information deleted. All of your content will also be deleted.'),
-      'access' => \Drupal::currentUser()->hasPermission('administer users'),
-    ],
-  ];
-  // Allow modules to customize account cancellation methods.
-  \Drupal::moduleHandler()->alter('user_cancel_methods', $methods);
-
-  // Turn all methods into real form elements.
-  $form = [
-    '#options' => [],
-    '#default_value' => $user_settings->get('cancel_method'),
-  ];
-  foreach ($methods as $name => $method) {
-    $form['#options'][$name] = $method['title'];
-    // Add the description for the confirmation form. This description is never
-    // shown for the cancel method option, only on the confirmation form.
-    // Therefore, we use a custom #confirm_description property.
-    if (isset($method['description'])) {
-      $form[$name]['#confirm_description'] = $method['description'];
-    }
-    if (isset($method['access'])) {
-      $form[$name]['#access'] = $method['access'];
-    }
-  }
-  return $form;
+  @trigger_error(__FUNCTION__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use \Drupal\user\AccountCancellation::cancelMethods() instead. See https://www.drupal.org/node/3620934', E_USER_DEPRECATED);
+  return \Drupal::service(AccountCancellation::class)->cancelMethods();
 }
 
 /**
@@ -499,20 +392,19 @@ function user_mail_tokens(&$replacements, $data, $options): void {
  *   @endcode
  *   Existing permissions are not changed, unless specified in $permissions.
  *
- * @see user_role_grant_permissions()
- * @see user_role_revoke_permissions()
+ * @see RoleInterface::grantPermissions()
+ * @see RoleInterface::revokePermissions()
+ *
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use
+ *   \Drupal\user\RoleInterface::changePermissions() instead.
+ * @see https://www.drupal.org/node/3348027
  */
 function user_role_change_permissions($rid, array $permissions = []): void {
-  // Grant new permissions for the role.
-  $grant = array_filter($permissions);
-  if (!empty($grant)) {
-    user_role_grant_permissions($rid, array_keys($grant));
-  }
-  // Revoke permissions for the role.
-  $revoke = array_diff_assoc($permissions, $grant);
-  if (!empty($revoke)) {
-    user_role_revoke_permissions($rid, array_keys($revoke));
-  }
+  @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use \Drupal\user\RoleInterface::changePermissions() instead. See https://www.drupal.org/node/3348027', E_USER_DEPRECATED);
+  $role_storage = \Drupal::entityTypeManager()->getStorage('user_role');
+  $role = $role_storage->loadOverrideFree($rid);
+  $role?->changePermissions($permissions);
+  $role?->save();
 }
 
 /**
@@ -523,16 +415,18 @@ function user_role_change_permissions($rid, array $permissions = []): void {
  * @param array $permissions
  *   (optional) A list of permission names to grant.
  *
- * @see user_role_change_permissions()
- * @see user_role_revoke_permissions()
+ * @see RoleInterface::changePermissions()
+ * @see RoleInterface::revokePermissions()
+ *
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use
+ *   \Drupal\user\RoleInterface::grantPermissions() instead.
+ * @see https://www.drupal.org/node/3348027
  */
 function user_role_grant_permissions($rid, array $permissions = []): void {
-  // Grant new permissions for the role.
+  @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use \Drupal\user\RoleInterface::grantPermissions() instead. See https://www.drupal.org/node/3348027', E_USER_DEPRECATED);
   $role_storage = \Drupal::entityTypeManager()->getStorage('user_role');
   if ($role = $role_storage->loadOverrideFree($rid)) {
-    foreach ($permissions as $permission) {
-      $role->grantPermission($permission);
-    }
+    $role->grantPermissions($permissions);
     $role->save();
   }
 }
@@ -545,16 +439,18 @@ function user_role_grant_permissions($rid, array $permissions = []): void {
  * @param array $permissions
  *   (optional) A list of permission names to revoke.
  *
- * @see user_role_change_permissions()
- * @see user_role_grant_permissions()
+ * @see RoleInterface::changePermissions()
+ * @see RoleInterface::grantPermissions()
+ *
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use
+ *   \Drupal\user\RoleInterface::revokePermissions() instead.
+ * @see https://www.drupal.org/node/3348027
  */
 function user_role_revoke_permissions($rid, array $permissions = []): void {
-  // Revoke permissions for the role.
+  @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use \Drupal\user\RoleInterface::revokePermissions() instead. See https://www.drupal.org/node/3348027', E_USER_DEPRECATED);
   $role_storage = \Drupal::entityTypeManager()->getStorage('user_role');
   $role = $role_storage->loadOverrideFree($rid);
-  foreach ($permissions as $permission) {
-    $role->revokePermission($permission);
-  }
+  $role->revokePermissions($permissions);
   $role->save();
 }
 
@@ -583,9 +479,14 @@ function user_role_revoke_permissions($rid, array $permissions = []): void {
  *   account does not have an email address.
  *
  * @see \Drupal\user\OneTimeAuthentication::tokens()
+ *
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use the
+ *   methods from Drupal\user\NotificationHandler service instead.
+ *
+ * @see https://www.drupal.org/node/3539363
  */
 function _user_mail_notify($op, AccountInterface $account) {
-
+  @trigger_error(__FUNCTION__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use the methods from Drupal\user\NotificationHandler service instead. See https://www.drupal.org/node/3539363', E_USER_DEPRECATED);
   if (\Drupal::config('user.settings')->get('notify.' . $op)) {
     $params['account'] = $account;
     // Get the custom site notification email to use as the from email address
@@ -673,21 +574,15 @@ function user_cookie_delete($cookie_name): void {
 
 /**
  * Logs the current user out.
+ *
+ * @deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use
+ *   \Drupal\user\LogoutFinalizer::finalizeLogout() instead.
+ *
+ * @see https://www.drupal.org/node/3379194
  */
-function user_logout(): void {
-  $user = \Drupal::currentUser();
-
-  \Drupal::logger('user')->info('Session closed for %name.', ['%name' => $user->getAccountName()]);
-
-  \Drupal::moduleHandler()->invokeAll('user_logout', [$user]);
-
-  // Destroy the current session, and reset $user to the anonymous user.
-  // Note: In Symfony the session is intended to be destroyed with
-  // Session::invalidate(). Regrettably this method is currently broken and may
-  // lead to the creation of spurious session records in the database.
-  // @see https://github.com/symfony/symfony/issues/12375
-  \Drupal::service('session_manager')->destroy();
-  $user->setAccount(new AnonymousUserSession());
+function user_logout():void {
+  @trigger_error(__FUNCTION__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use \Drupal\user\LogoutFinalizer::finalizeLogout() instead. See https://www.drupal.org/node/3379194', E_USER_DEPRECATED);
+  \Drupal::service(LogoutFinalizer::class)->finalizeLogout();
 }
 
 /**

@@ -117,6 +117,20 @@ class XssTest extends TestCase {
         'Custom element with dashes in tag name.',
         ['test-element'],
       ],
+      // Self-closing tags without whitespace.
+      [
+        '<br/>',
+        '<br />',
+        'br tag without whitespace',
+        ['br'],
+      ],
+      // Self-closing tags with non-standard whitespace.
+      [
+        "<br/><img/><br  /><img\t />",
+        '<br /><img /><br /><img />',
+        'self-closing tags with non-standard whitespace.',
+        ['br', 'img'],
+      ],
     ];
   }
 
@@ -439,6 +453,18 @@ class XssTest extends TestCase {
         'srcdoc',
         'HTML filter attributes removal -- srcdoc attribute.',
         ['iframe'],
+      ],
+      [
+        '<a href="foo" data-hx-on-click="alert(document.domain)">Click me!</a>',
+        'alert',
+        'HTML filter attributes removal -- data-hx-* attributes.',
+        ['a'],
+      ],
+      [
+        '<a href="foo" hx-on-click="alert(document.domain)">Click me!</a>',
+        'alert',
+        'HTML filter attributes removal -- hx-* attributes.',
+        ['a'],
       ],
     ];
     return $cases;

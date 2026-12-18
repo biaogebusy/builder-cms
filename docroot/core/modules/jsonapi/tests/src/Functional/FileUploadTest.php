@@ -248,6 +248,33 @@ class FileUploadTest extends ResourceTestBase {
   }
 
   /**
+   * Tests file upload when the file resource type has been renamed.
+   */
+  public function testPostFileUploadRenamedFileResourceType(): void {
+    \Drupal::service('module_installer')->install(['jsonapi_test_resource_type_building']);
+    \Drupal::state()->set('jsonapi_test_resource_type_builder.renamed_resource_types', [
+      'file--file' => 'files',
+    ]);
+    $this->rebuildAll();
+
+    $this->config('jsonapi.settings')->set('read_only', FALSE)->save();
+    $this->setUpAuthorization('POST');
+
+    $uri = Url::fromUri('base:' . static::$postUri);
+    $response = $this->fileRequest($uri, $this->testFileData);
+    $this->assertSame(201, $response->getStatusCode());
+    $expected = $this->getExpectedDocument();
+    $expected['data']['type'] = 'files';
+    // The renamed resource type also has a new path.
+    array_walk_recursive($expected, function (&$value, $key): void {
+      if ($key === 'href') {
+        $value = str_replace('/jsonapi/file/file/', '/jsonapi/files/', $value);
+      }
+    });
+    $this->assertResponseData($expected, $response);
+  }
+
+  /**
    * Tests using the 'file upload and "use" file in single request" POST route.
    */
   public function testPostFileUploadAndUseInSingleRequest(): void {
@@ -697,6 +724,52 @@ class FileUploadTest extends ResourceTestBase {
     $expected['data']['attributes']['filemime'] = 'application/x-httpd-php';
     $this->assertResponseData($expected, $response);
     $this->assertFileExists('public://foobar/example_7.php');
+  }
+
+  /**
+   * Tests using the image upload POST route with a malicious image.
+   */
+  public function testImageUploadMaliciousContent(): void {
+    $this->container->get('module_installer')->install(['image']);
+
+    \Drupal::service('router.builder')->rebuild();
+    $this->setUpAuthorization('POST');
+    $this->config('jsonapi.settings')->set('read_only', FALSE)->save();
+
+    // Add a file field.
+    $imageStorage = FieldStorageConfig::create([
+      'entity_type' => 'entity_test',
+      'field_name' => 'field_rest_image_test',
+      'type' => 'image',
+      'settings' => [
+        'uri_scheme' => 'public',
+      ],
+    ])
+      ->setCardinality(FieldStorageDefinitionInterface::CARDINALITY_UNLIMITED);
+    $imageStorage->save();
+
+    $imageField = FieldConfig::create([
+      'entity_type' => 'entity_test',
+      'field_name' => 'field_rest_image_test',
+      'bundle' => 'entity_test',
+      'settings' => [
+        'file_directory' => 'field_rest_image_test',
+        'file_extensions' => '',
+        'max_filesize' => '',
+      ],
+    ])
+      ->setLabel('Test image field')
+      ->setTranslatable(FALSE);
+    $imageField->save();
+
+    $uri = Url::fromUri('base:/jsonapi/entity_test/entity_test/field_rest_image_test');
+
+    $php_string = '<?php print "Drupal"; ?>';
+
+    // Test using a masked exploit file.
+    $response = $this->fileRequest($uri, $php_string, ['Content-Disposition' => 'filename="example.png"']);
+    $this->assertSame(422, $response->getStatusCode());
+    $this->assertFileDoesNotExist('public://field_rest_image_test/example.png');
   }
 
   /**

@@ -496,9 +496,13 @@ class Htmx {
    * @return static
    *   Self for chaining.
    *
+   * @deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead,
+   *   use \Drupal\Core\Htmx\Htmx::triggerHeader().
+   * @see https://www.drupal.org/node/3583674
    * @see https://htmx.org/headers/hx-trigger/
    */
   public function triggerAfterSettleHeader(string|array $data): static {
+    @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Use ::triggerHeader() instead. See https://www.drupal.org/node/3583674', E_USER_DEPRECATED);
     if (is_array($data)) {
       $data = json_encode($data);
     }
@@ -517,9 +521,13 @@ class Htmx {
    * @return static
    *   Self for chaining.
    *
+   * @deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead,
+   *    use \Drupal\Core\Htmx\Htmx::triggerHeader().
+   * @see https://www.drupal.org/node/3583674
    * @see https://htmx.org/headers/hx-trigger/
    */
   public function triggerAfterSwapHeader(string|array $data): static {
+    @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Use ::triggerHeader() instead. See https://www.drupal.org/node/3583674', E_USER_DEPRECATED);
     if (is_array($data)) {
       $data = json_encode($data);
     }
@@ -646,7 +654,8 @@ class Htmx {
    * @param string $event
    *   An event in either camelCase or kebab-case.
    * @param string $action
-   *   The JavaScript statement.
+   *   The JavaScript statement. The inline script runs as-is, so must never
+   *   contain untrusted input.
    *
    * @return static
    *   Returns this object to allow chaining methods.
@@ -824,6 +833,9 @@ class Htmx {
    * - A polling definition of the form every <timing declaration>
    * - A comma-separated list of such events.
    *
+   * The definition should not be provided by untrusted users. A polling
+   * definition with a very low interval could be used to cause a DDOS attack.
+   *
    * @param string|string[] $triggerDefinition
    *   The trigger definition.
    *
@@ -933,9 +945,13 @@ class Htmx {
    * @return static
    *   Returns this object to allow chaining methods.
    *
+   * @deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead,
+   *   use the approach given in the change record.
+   * @see https://www.drupal.org/node/3583674
    * @see https://htmx.org/attributes/hx-disabled-elt/
    */
   public function disabledElt(string $descriptor): static {
+    @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead, use the approach given in the change record. See https://www.drupal.org/node/3583674', E_USER_DEPRECATED);
     $this->createStringAttribute('hx-disabled-elt', $descriptor);
     return $this;
   }
@@ -952,9 +968,13 @@ class Htmx {
    * @return static
    *   Returns this object to allow chaining methods.
    *
+   * @deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead,
+   *   use the approach given in the change record.
+   * @see https://www.drupal.org/node/3583674
    * @see https://htmx.org/attributes/hx-disinherit/
    */
   public function disinherit(string $names): static {
+    @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead, use the approach given in the change record. See https://www.drupal.org/node/3583674', E_USER_DEPRECATED);
     $this->createStringAttribute('hx-disinherit', $names);
     return $this;
   }
@@ -989,9 +1009,13 @@ class Htmx {
    * @return static
    *   Returns this object to allow chaining methods.
    *
+   * @deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead,
+   *  use the approach given in the change record.
+   * @see https://www.drupal.org/node/3583674
    * @see https://htmx.org/attributes/hx-ext/
    */
   public function ext(string $names): static {
+    @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead, use the approach given in the change record. See https://www.drupal.org/node/3583674', E_USER_DEPRECATED);
     $this->createStringAttribute('hx-ext', $names);
     return $this;
   }
@@ -1027,9 +1051,13 @@ class Htmx {
    * @return static
    *   Returns this object to allow chaining methods.
    *
+   * @deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead,
+   *   use the approach given in the change record.
+   * @see https://www.drupal.org/node/3583674
    * @see https://htmx.org/attributes/hx-history/
    */
   public function history(): static {
+    @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead, use the approach given in the change record. See https://www.drupal.org/node/3583674', E_USER_DEPRECATED);
     $this->createStringAttribute('hx-history', 'false');
     return $this;
   }
@@ -1041,7 +1069,6 @@ class Htmx {
    * during history navigation.
    *
    * @return static
-   *   Returns this object to allow chaining methods.
    *   Returns this object to allow chaining methods.
    *
    * @see https://htmx.org/attributes/hx-history-elt/
@@ -1111,9 +1138,13 @@ class Htmx {
    * @return static
    *   Returns this object to allow chaining methods.
    *
+   * @deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead,
+   *   use the approach given in the change record.
+   * @see https://www.drupal.org/node/3583674
    * @see https://htmx.org/attributes/hx-inherit/
    */
   public function inherit(string $attributes): static {
+    @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead, use the approach given in the change record. See https://www.drupal.org/node/3583674', E_USER_DEPRECATED);
     $this->createStringAttribute('hx-inherit', $attributes);
     return $this;
   }
@@ -1131,7 +1162,6 @@ class Htmx {
    *   the first name with `not`, as in ['not param1', 'param2', 'param3'].
    * - To only submit some parameters, use an array of parameter names as in
    *   ['param1', 'param2', 'param3'].
-   * parameters use an array, pre
    *
    * @param string|string[] $filter
    *   The filter string or strings.
@@ -1139,9 +1169,13 @@ class Htmx {
    * @return static
    *   Returns this object to allow chaining methods.
    *
+   * @deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead,
+   *   use the approach given in the change record.
+   * @see https://www.drupal.org/node/3583674
    * @see https://htmx.org/attributes/hx-params/
    */
   public function params(string|array $filter): static {
+    @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead, use the approach given in the change record. See https://www.drupal.org/node/3583674', E_USER_DEPRECATED);
     if (is_array($filter)) {
       $filter = implode(',', $filter);
     }
@@ -1178,9 +1212,13 @@ class Htmx {
    * @return static
    *   Returns this object to allow chaining methods.
    *
+   * @deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead,
+   *   use the approach given in the change record.
+   * @see https://www.drupal.org/node/3583674
    * @see https://htmx.org/attributes/hx-prompt/
    */
   public function prompt(string $message): static {
+    @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead, use the approach given in the change record. See https://www.drupal.org/node/3583674', E_USER_DEPRECATED);
     $this->createStringAttribute('hx-prompt', $message);
     return $this;
   }
@@ -1235,9 +1273,13 @@ class Htmx {
    * @return static
    *   Returns this object to allow chaining methods.
    *
+   * @deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. Instead,
+   *   use the approach given in the change record.
+   * @see https://www.drupal.org/node/3583674
    * @see https://htmx.org/attributes/hx-request/
    */
   public function request(array $configValues): static {
+    @trigger_error(__METHOD__ . '() is deprecated in drupal:11.5.0 and is removed from drupal:12.0.0. The corresponding attribute is removed from htmx v.4. An alternate approach is available and outlined in the change record. See https://www.drupal.org/node/3583674', E_USER_DEPRECATED);
     $this->createJsonAttribute('hx-request', $configValues);
     return $this;
   }
@@ -1304,7 +1346,9 @@ class Htmx {
       $element[$attributeKey] = $element[$attributeKey] ?? [];
       $element[$attributeKey] = AttributeHelper::mergeCollections($element[$attributeKey], $this->attributes);
     }
-    $this->cacheableMetadata->applyTo($element);
+    CacheableMetadata::createFromRenderArray($element)
+      ->merge($this->cacheableMetadata)
+      ->applyTo($element);
   }
 
   /**

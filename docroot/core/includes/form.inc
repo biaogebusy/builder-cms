@@ -532,7 +532,7 @@ function template_preprocess_form_element_label(&$variables): void {
  *   // The 'success' parameter means no fatal PHP errors were detected. All
  *   // other error management should be handled using 'results'.
  *   if ($success) {
- *     $message = \Drupal::translation()->formatPlural(count($results), 'One item processed.', '@count items processed.');
+ *     $message = \Drupal::translation()->formatPlural(count($results), '@count item processed.', '@count items processed.');
  *   }
  *   else {
  *     $message = t('Finished with an error.');
@@ -840,9 +840,9 @@ function batch_process($redirect = NULL, ?Url $url = NULL, $redirect_callback = 
  * Retrieves the current batch.
  */
 function &batch_get() {
-  // Not drupal_static(), because Batch API operates at a lower level than most
+  // Not a memory cache, because Batch API operates at a lower level than most
   // use-cases for resetting static variables, and we specifically do not want a
-  // global drupal_static_reset() resetting the batch information. Functions
+  // global memory cache resetting the batch information. Functions
   // that are part of the Batch API and need to reset the batch information may
   // call batch_get() and manipulate the result by reference. Functions that are
   // not part of the Batch API can also do this, but shouldn't.

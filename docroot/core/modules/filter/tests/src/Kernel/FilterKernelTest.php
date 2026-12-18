@@ -418,6 +418,7 @@ class FilterKernelTest extends KernelTestBase {
     // strings and expectations, we're using "\n" instead of regular newlines
     // here.
     // cSpell:disable
+    // phpcs:disable Drupal.Arrays.Array.ArrayClosingIndentation, Drupal.Arrays.Array.ArrayIndentation
     $tests = [
       // Single line breaks should be changed to <br /> tags, while paragraphs
       // separated with double line breaks should be enclosed with <p></p> tags.
@@ -444,7 +445,7 @@ class FilterKernelTest extends KernelTestBase {
         "<!--\nThree.\n-->" => TRUE,
       ],
       // Do not add paragraph tags around Twig theme debugging.
-      "<p>Text here\n<!-- THEME DEBUG -->\n<!-- THEME HOOK: 'html' -->\n<!-- FILE NAME SUGGESTIONS:\n* html--node.html.twig\nx html.html.twig\n-->\n<!-- BEGIN OUTPUT from 'core/themes/olivero/templates/layout/html.html.twig' -->\n<span>Test</span></p>" => [
+      "<p>Text here\n<!-- THEME DEBUG -->\n<!-- THEME HOOK: 'html' -->\n<!-- FILE NAME SUGGESTIONS:\n* html--node.html.twig\nx html.html.twig\n-->\n<!-- BEGIN OUTPUT from 'core/themes/stark/templates/layout/html.html.twig' -->\n<span>Test</span></p>" => [
         "<p>Text here" => TRUE,
         "<p>Text here</p>" => FALSE,
         "<span>Test</span></p>" => TRUE,
@@ -491,6 +492,7 @@ class FilterKernelTest extends KernelTestBase {
         '<p><drupal-media data-caption=" " data-entity-type="media" data-entity-uuid="dbb16f97-cd11-4357-acde-cd09e19e312b"></drupal-media></p>' => FALSE,
       ],
     ];
+    // phpcs:enable Drupal.Arrays.Array.ArrayClosingIndentation, Drupal.Arrays.Array.ArrayIndentation
     // cSpell:enable
     $this->assertFilteredString($filter, $tests);
 
@@ -722,6 +724,7 @@ class FilterKernelTest extends KernelTestBase {
     $email_with_plus_sign = 'one+two@example.com';
 
     // Filter selection/pattern matching.
+    // phpcs:disable Drupal.Arrays.Array.ArrayClosingIndentation, Drupal.Arrays.Array.ArrayIndentation
     $tests = [
       // HTTP URLs.
       'http://example.com or www.example.com' => [
@@ -813,9 +816,11 @@ class FilterKernelTest extends KernelTestBase {
         'not foo://disallowed.com.' => TRUE,
       ],
     ];
+    // phpcs:enable Drupal.Arrays.Array.ArrayClosingIndentation, Drupal.Arrays.Array.ArrayIndentation
     $this->assertFilteredString($filter, $tests);
 
     // Surrounding text/punctuation.
+    // phpcs:disable Drupal.Arrays.Array.ArrayClosingIndentation, Drupal.Arrays.Array.ArrayIndentation
     $tests = [
       'Partial URL with trailing period www.partial.com.
       Email with trailing comma person@example.com,
@@ -842,9 +847,11 @@ class FilterKernelTest extends KernelTestBase {
         '(<a href="http://www.parenthesis.com/dir?a=1&amp;b=2#a">www.parenthesis.com/dir?a=1&amp;b=2#a</a>)' => TRUE,
       ],
     ];
+    // phpcs:enable Drupal.Arrays.Array.ArrayClosingIndentation, Drupal.Arrays.Array.ArrayIndentation
     $this->assertFilteredString($filter, $tests);
 
     // Surrounding markup.
+    // phpcs:disable Drupal.Arrays.Array.ArrayClosingIndentation, Drupal.Arrays.Array.ArrayIndentation
     $tests = [
       '<p xmlns="www.namespace.com" />
       <p xmlns="http://namespace.com">
@@ -958,6 +965,7 @@ class FilterKernelTest extends KernelTestBase {
         '<li class="odd"><a href="http://www.class.listitem.com">www.class.listitem.com</a></li>' => TRUE,
       ],
     ];
+    // phpcs:enable Drupal.Arrays.Array.ArrayClosingIndentation, Drupal.Arrays.Array.ArrayIndentation
     $this->assertFilteredString($filter, $tests);
 
     // URL trimming.
@@ -969,6 +977,50 @@ class FilterKernelTest extends KernelTestBase {
     $tests = [
       'www.trimmed.com/d/ff.ext?a=1&b=2#a1' => [
         '<a href="http://www.trimmed.com/d/ff.ext?a=1&amp;b=2#a1">www.trimmed.com/d/f…</a>' => TRUE,
+      ],
+    ];
+    $this->assertFilteredString($filter, $tests);
+
+    // With no maximum link text length configured, the full URL should be
+    // preserved as the anchor text instead of being truncated to an
+    // ellipsis.
+    $filter->setConfiguration([
+      'settings' => [
+        'filter_url_length' => NULL,
+      ],
+    ]);
+    $tests = [
+      'www.untrimmed.com/d/ff.ext?a=1&b=2#a1' => [
+        '<a href="http://www.untrimmed.com/d/ff.ext?a=1&amp;b=2#a1">www.untrimmed.com/d/ff.ext?a=1&amp;b=2#a1</a>' => TRUE,
+      ],
+    ];
+    $this->assertFilteredString($filter, $tests);
+
+    // An empty string, as submitted by the settings form when the field is
+    // left blank, is treated the same as an unset length.
+    $filter->setConfiguration([
+      'settings' => [
+        'filter_url_length' => '',
+      ],
+    ]);
+    $tests = [
+      'www.untrimmed.com/d/ff.ext?a=1&b=2#a1' => [
+        '<a href="http://www.untrimmed.com/d/ff.ext?a=1&amp;b=2#a1">www.untrimmed.com/d/ff.ext?a=1&amp;b=2#a1</a>' => TRUE,
+      ],
+    ];
+    $this->assertFilteredString($filter, $tests);
+
+    // A maximum link text length of 0 is distinct from an unset length: it
+    // is passed through to Unicode::truncate(), which trims the link text,
+    // and the ellipsis itself, down to nothing.
+    $filter->setConfiguration([
+      'settings' => [
+        'filter_url_length' => 0,
+      ],
+    ]);
+    $tests = [
+      'www.trimmed-to-nothing.com' => [
+        '<a href="http://www.trimmed-to-nothing.com"></a>' => TRUE,
       ],
     ];
     $this->assertFilteredString($filter, $tests);
