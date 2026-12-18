@@ -3,10 +3,12 @@
 use Drupal\Core\Access\AccessResult;
 use Drupal\Core\Session\AccountInterface;
 use Drupal\Core\Entity\EntityInterface;
+use Drupal\Core\Entity\EntityTypeInterface;
 use Drupal\Core\Field\FieldDefinitionInterface;
 use Drupal\Core\Field\FieldItemListInterface;
 use Drupal\Core\Entity\Display\EntityViewDisplayInterface;
 use Drupal\node\NodeInterface;
+use Drupal\jsonapi\JsonApiFilter;
 use Drupal\xinshi_api\JsonAPIUtil;
 
 /**
@@ -39,6 +41,12 @@ function xinshi_api_entity_create_access(AccountInterface $account, array $conte
  */
 function xinshi_api_entity_access(EntityInterface $entity, $operation, AccountInterface $account) {
   switch ($entity->getEntityTypeId()) {
+    case 'user':
+      if ($account->isAnonymous() && in_array($operation, ['view', 'view linked label'], TRUE)) {
+        return AccessResult::forbidden('Anonymous callers cannot read user profiles.')
+          ->addCacheContexts(['user.roles:authenticated']);
+      }
+      break;
     case 'flagging':
       switch ($operation) {
         case 'delete':
@@ -60,12 +68,57 @@ function xinshi_api_entity_access(EntityInterface $entity, $operation, AccountIn
  * Implements hook_entity_field_access().
  */
 function xinshi_api_entity_field_access($operation, FieldDefinitionInterface $field_definition, AccountInterface $account, FieldItemListInterface $items = NULL) {
+  if ($field_definition->getTargetEntityTypeId() === 'user' && $operation === 'view') {
+    $field = $field_definition->getName();
+    $phone_name = in_array($field, ['name', 'full_name'], TRUE)
+      && (!$items || _xinshi_api_is_phone_name($items->getString()));
+    if ($phone_name || in_array($field, ['phone_number', 'field_linux_do_id', 'notifiers'], TRUE)) {
+      $owner = $account->isAuthenticated() && $items && $items->getEntity()->id() == $account->id();
+      $result = $owner || $account->hasPermission('administer users')
+        ? AccessResult::allowed() : AccessResult::forbidden('Private user fields require the owner or an administrator.');
+      if ($items) {
+        $result->addCacheableDependency($items->getEntity());
+      }
+      return $result->cachePerUser()->cachePerPermissions();
+    }
+  }
   // Account with role sub-admin can view the status, init and mail fields for
   // user with no roles.
   if ($account->isAuthenticated() && $field_definition->getTargetEntityTypeId() == 'user' && $operation === 'view' && in_array($field_definition->getName(), ['roles'])) {
     return AccessResult::allowed();
   }
   return AccessResult::neutral();
+}
+
+/**
+ * Implements hook_jsonapi_ENTITY_TYPE_filter_access() for 'user'.
+ */
+function xinshi_api_jsonapi_user_filter_access(EntityTypeInterface $entity_type, AccountInterface $account): array {
+  if (!$account->isAnonymous()) {
+    return [];
+  }
+  $denied = AccessResult::forbidden('Anonymous callers cannot filter user profiles.')
+    ->addCacheContexts(['user.roles:authenticated']);
+  return array_fill_keys([
+    JsonApiFilter::AMONG_ALL, JsonApiFilter::AMONG_PUBLISHED,
+    JsonApiFilter::AMONG_ENABLED, JsonApiFilter::AMONG_OWN,
+  ], $denied);
+}
+
+/**
+ * Implements hook_user_format_name_alter().
+ */
+function xinshi_api_user_format_name_alter(&$name, AccountInterface $account): void {
+  if (is_string($name) && _xinshi_api_is_phone_name($name)) {
+    $name = substr_replace($name, '****', 3, 4);
+  }
+}
+
+/**
+ * Identifies legacy mobile-number account names without changing login names.
+ */
+function _xinshi_api_is_phone_name(string $name): bool {
+  return (bool) preg_match('/^1[3-9][0-9]{9}$/D', $name);
 }
 
 /**
@@ -110,7 +163,7 @@ function xinshi_api_entity_view_alter(array &$build, EntityInterface $entity, En
  * Implements hook_module_implements_alter().
  */
 function xinshi_api_module_implements_alter(&$implementations, $hook) {
-  if (in_array($hook, ['entity_view_alter'])) {
+  if (in_array($hook, ['entity_view_alter', 'user_format_name_alter'])) {
     $group = $implementations['xinshi_api'];
     unset($implementations['xinshi_api']);
     $implementations['xinshi_api'] = $group;
