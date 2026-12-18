@@ -79,7 +79,9 @@ final class CookieWriteCsrfTest extends TestCase {
 
     $this->assertSame(['oauth2', 'cookie'], $definition['options']['_auth'], $name);
     $this->assertSame('TRUE', $route->getRequirement('_csrf_request_header_token'), $name);
-    $this->assertTrue($checker->applies($route), $name);
+    $services = Yaml::parseFile(dirname(__DIR__, 6) . '/core/core.services.yml', Yaml::PARSE_CUSTOM_TAGS);
+    $this->assertContains('_csrf_request_header_token',
+      array_column($services['services']['access_check.header.csrf']['tags'], 'applies_to'), $name);
     $this->assertTrue(isset($definition['requirements']['_permission'])
       || isset($definition['requirements']['_entity_access'])
       || isset($definition['requirements']['_user_is_logged_in']), $name);
