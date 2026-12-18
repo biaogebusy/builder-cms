@@ -14,6 +14,9 @@ use Drupal\Core\Session\UserSession;
 use Drupal\jsonapi\JsonApiFilter;
 use Drupal\user\UserAccessControlHandler;
 use Drupal\user\UserInterface;
+use Drupal\xinshi_api\Routing\RouteSubscriber;
+use Symfony\Component\Routing\Route;
+use Symfony\Component\Routing\RouteCollection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -24,6 +27,29 @@ final class UserProfileAccessTest extends TestCase {
 
   public static function setUpBeforeClass(): void {
     require_once dirname(__DIR__, 3) . '/xinshi_api.module';
+  }
+
+  public function testUserReadRoutesRequireLoginWithoutChangingPublicContentOrRegistration(): void {
+    $routes = new RouteCollection();
+    foreach (['collection', 'individual', 'relationship'] as $suffix) {
+      $routes->add('jsonapi.user--user.' . $suffix,
+        new Route('/users/' . $suffix, ['resource_type' => 'user--user'], ['_access' => 'TRUE'], [], '', [], ['GET']));
+    }
+    $routes->add('jsonapi.node--page.collection', new Route('/pages', ['resource_type' => 'node--page'], [], [], '', [], ['GET']));
+    $routes->add('jsonapi.user--user.collection.post', new Route('/users', ['resource_type' => 'user--user'], ['_entity_create_access' => 'user'], [], '', [], ['POST']));
+    $subscriber = new class extends RouteSubscriber {
+      public function apply(RouteCollection $routes): void {
+        $this->alterRoutes($routes);
+      }
+    };
+    $subscriber->apply($routes);
+    foreach (['collection', 'individual', 'relationship'] as $suffix) {
+      $this->assertSame('TRUE', $routes->get('jsonapi.user--user.' . $suffix)->getRequirement('_user_is_logged_in'));
+      $this->assertSame('TRUE', $routes->get('jsonapi.user--user.' . $suffix)->getRequirement('_access'));
+    }
+    $this->assertNull($routes->get('jsonapi.node--page.collection')->getRequirement('_user_is_logged_in'));
+    $this->assertNull($routes->get('jsonapi.user--user.collection.post')->getRequirement('_user_is_logged_in'));
+    $this->assertSame('user', $routes->get('jsonapi.user--user.collection.post')->getRequirement('_entity_create_access'));
   }
 
   private function account(int $uid, array $permissions): AccountInterface {
