@@ -288,7 +288,7 @@ final class HTMLRestrictions {
         if (array_key_exists('*', $html_tag_attribute_restrictions)) {
           throw new \InvalidArgumentException(sprintf('The "%s" HTML tag has an attribute restriction "%s" with a "*" allowed attribute value. This implies all attributes values are allowed. Remove the attribute value restriction instead, or use a prefix (`*-foo`), infix (`*-foo-*`) or suffix (`foo-*`) wildcard restriction instead.', $html_tag_name, $html_tag_attribute_name));
         }
-        // @codingStandardsIgnoreLine
+        // phpcs:ignore Drupal.Functions.MultiLineFunctionDeclaration.ContentAfterBrace, Drupal.WhiteSpace.CloseBracketSpacing.ClosingWhitespace, Drupal.WhiteSpace.OpenBracketSpacing.OpeningWhitespace, Drupal.WhiteSpace.ScopeClosingBrace.Line
         if (!Inspector::assertAll(function ($v) { return $v === TRUE; }, $html_tag_attribute_restrictions)) {
           throw new \InvalidArgumentException(sprintf('The "%s" HTML tag has attribute restriction "%s", but it is not an array of key-value pairs, with HTML tag attribute values as keys and TRUE as values.', $html_tag_name, $html_tag_attribute_name));
         }
@@ -1030,10 +1030,10 @@ final class HTMLRestrictions {
 
     // Using the PHP array union operator is safe because the two operation
     // result arrays ensure there is no overlap between the array keys.
-    // @codingStandardsIgnoreStart
+    // phpcs:disable Drupal.Functions.MultiLineFunctionDeclaration.ContentAfterBrace, Drupal.WhiteSpace.CloseBracketSpacing.ClosingWhitespace, Drupal.WhiteSpace.OpenBracketSpacing.OpeningWhitespace, Drupal.WhiteSpace.ScopeClosingBrace.Line, Generic.Formatting.DisallowMultipleStatements.SameLine
     assert(Inspector::assertAll(function ($t) { return self::isWildcardTag($t); }, array_keys($wildcard_op_result->elements)));
     assert(Inspector::assertAll(function ($t) { return !self::isWildcardTag($t); }, array_keys($concrete_op_result->elements)));
-    // @codingStandardsIgnoreEnd
+    // phpcs:enable
 
     return new self($concrete_op_result->elements + $wildcard_op_result->elements);
   }
@@ -1146,7 +1146,7 @@ final class HTMLRestrictions {
   private static function resolveWildcards(HTMLRestrictions $r): HTMLRestrictions {
     // Start by resolving the wildcards in a naive, simple way: generate
     // tags, attributes and attribute values they support.
-    $naively_resolved_wildcard_elements = [];
+    $naive_resolution = self::emptySet();
     foreach ($r->elements as $tag_name => $tag_config) {
       if (self::isWildcardTag($tag_name)) {
         $wildcard_tags = self::getWildcardTags($tag_name);
@@ -1156,12 +1156,12 @@ final class HTMLRestrictions {
         // values on already supported tags.
         foreach ($wildcard_tags as $wildcard_tag) {
           if (isset($r->elements[$wildcard_tag])) {
-            $naively_resolved_wildcard_elements[$wildcard_tag] = $tag_config;
+            $naive_resolution = $naive_resolution
+              ->merge(new self([$wildcard_tag => $tag_config]));
           }
         }
       }
     }
-    $naive_resolution = new self($naively_resolved_wildcard_elements);
 
     // Now merge the naive resolution's elements with the original elements, to
     // let ::merge() pick the most permissive one.
@@ -1247,6 +1247,8 @@ final class HTMLRestrictions {
       array_push($readable, $joined);
     }
     assert(Inspector::assertAllStrings($readable));
+
+    sort($readable);
     return $readable;
   }
 

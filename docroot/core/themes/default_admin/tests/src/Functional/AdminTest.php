@@ -21,7 +21,6 @@ class AdminTest extends BrowserTestBase {
   protected static $modules = [
     'block',
     'node',
-    'toolbar',
   ];
 
   /**
@@ -44,7 +43,6 @@ class AdminTest extends BrowserTestBase {
     $adminUser = $this->drupalCreateUser([
       'access administration pages',
       'administer themes',
-      'access toolbar',
       'access content overview',
     ]);
     $this->drupalLogin($adminUser);
@@ -60,8 +58,8 @@ class AdminTest extends BrowserTestBase {
     $this->assertStringContainsString('"gin":{', $response);
     $this->assertStringContainsString('"dark_mode":"auto"', $response);
     $this->assertStringContainsString('"preset_accent_color":"blue"', $response);
-    $this->assertStringContainsString('"preset_focus_color":"gin"', $response);
-    $this->assertSession()->elementAttributeContains('css', 'html', 'data-admin-focus', 'gin');
+    $this->assertStringContainsString('"preset_focus_color":"default"', $response);
+    $this->assertSession()->elementAttributeContains('css', 'html', 'data-admin-focus', 'default');
     $this->assertSession()->elementAttributeNotExists('css', 'html', 'data-gin-focus');
     $this->assertSession()->elementExists('css', 'nav.breadcrumb[aria-labelledby="system-breadcrumb"]');
     $this->assertSession()->elementExists('css', 'nav.breadcrumb #system-breadcrumb.visually-hidden');

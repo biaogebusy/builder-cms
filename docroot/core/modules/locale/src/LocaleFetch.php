@@ -4,11 +4,14 @@ namespace Drupal\locale;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Batch\BatchBuilder;
+use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Extension\ModuleExtensionList;
 use Drupal\Core\State\StateInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\locale\File\LocaleFileManager;
 use Drupal\locale\File\RemoteFileStatus;
+use Drupal\locale\Model\SourceType;
+use Drupal\locale\Model\TranslationUpdateMode;
 
 /**
  * Provides the locale fetch services.
@@ -25,7 +28,18 @@ class LocaleFetch {
     protected readonly StateInterface $state,
     protected readonly TimeInterface $time,
     protected readonly LocaleImportBatch $localeImportBatch,
-  ) {}
+    protected ?ConfigFactoryInterface $configFactory = NULL,
+    protected ?LocaleLanguages $localeLanguages = NULL,
+  ) {
+    if ($this->configFactory === NULL) {
+      @trigger_error('Calling ' . __METHOD__ . '() without the $configFactory argument is deprecated in drupal:11.5.0 and it will be required in drupal:12.0.0. See https://www.drupal.org/project/drupal/issues/3616293', E_USER_DEPRECATED);
+      $this->configFactory = \Drupal::service(ConfigFactoryInterface::class);
+    }
+    if ($this->localeLanguages === NULL) {
+      @trigger_error('Calling ' . __METHOD__ . '() without the $localeLanguages argument is deprecated in drupal:11.5.0 and it will be required in drupal:12.0.0. See https://www.drupal.org/project/drupal/issues/3616293', E_USER_DEPRECATED);
+      $this->localeLanguages = \Drupal::service(LocaleLanguages::class);
+    }
+  }
 
   /**
    * Builds a batch to check, download and import project translations.
@@ -44,7 +58,7 @@ class LocaleFetch {
    */
   public function buildUpdateBatch(array $projects = [], array $langcodes = [], array $options = []): array {
     $projects = $projects ?: array_keys($this->localeProjectRepository->getAll());
-    $langcodes = $langcodes ?: array_keys(locale_translatable_language_list());
+    $langcodes = $langcodes ?: array_keys($this->localeLanguages->getTranslatableLanguages());
     $status_options = $options;
     $status_options['finish_feedback'] = FALSE;
 
@@ -80,7 +94,7 @@ class LocaleFetch {
    */
   public function buildFetchBatch(array $projects = [], array $langcodes = [], array $options = []): array {
     $projects = $projects ?: array_keys($this->localeProjectRepository->getAll());
-    $langcodes = $langcodes ?: array_keys(locale_translatable_language_list());
+    $langcodes = $langcodes ?: array_keys($this->localeLanguages->getTranslatableLanguages());
 
     $batch_builder = (new BatchBuilder())
       ->setTitle($this->t('Updating translations.'))
@@ -110,10 +124,11 @@ class LocaleFetch {
    */
   protected function getFetchOperations(array $projects, array $langcodes, array $options): array {
     $operations = [];
+    $useRemote = $this->configFactory->get('locale.settings')->get('translation.use_source') == TranslationUpdateMode::RemoteAndLocal->value;
 
     foreach ($projects as $project) {
       foreach ($langcodes as $langcode) {
-        if (locale_translation_use_remote_source()) {
+        if ($useRemote) {
           $operations[] = [self::class . ':batchDownload', [$project, $langcode]];
         }
         $operations[] = [self::class . ':batchImport', [$project, $langcode, $options]];
@@ -167,16 +182,16 @@ class LocaleFetch {
    */
   public function batchDownload(string $project, string $langcode, array|\ArrayAccess &$context): void {
     $source = $this->localeSource->loadSource($project, $langcode);
-    if (isset($source->type) && $source->type == LOCALE_TRANSLATION_REMOTE) {
-      if ($file = $this->localeFileManager->downloadTranslationSource($source->files[LOCALE_TRANSLATION_REMOTE], 'translations://')) {
+    if ($source->getType() == SourceType::Remote) {
+      if ($file = $this->localeFileManager->downloadTranslationSource($source->getFile(SourceType::Remote), 'translations://')) {
         $context['message'] = $this->t('Downloaded %langcode translation for %project.', [
           '%langcode' => $langcode,
           '%project' => $source->project,
         ]);
-        $this->localeSource->saveSource($source->name, $source->langcode, LOCALE_TRANSLATION_LOCAL, $file);
+        $this->localeSource->saveSource($source->name, $source->langcode, SourceType::Local->value, $file);
       }
       else {
-        $context['results']['failed_files'][] = $source->files[LOCALE_TRANSLATION_REMOTE];
+        $context['results']['failed_files'][] = $source->getFile(SourceType::Remote);
       }
     }
   }
@@ -201,8 +216,8 @@ class LocaleFetch {
    */
   public function batchImport(string $project, string $langcode, array $options, array|\ArrayAccess &$context): void {
     $source = $this->localeSource->loadSource($project, $langcode);
-    if ($source->type == LOCALE_TRANSLATION_REMOTE || $source->type == LOCALE_TRANSLATION_LOCAL) {
-      $file = $source->files[LOCALE_TRANSLATION_LOCAL];
+    if ($source->getType() == SourceType::Local) {
+      $file = $source->getFile(SourceType::Local);
       $options += [
         'message' => $this->t('Importing %langcode translation for %project.', [
           '%langcode' => $langcode,
@@ -224,11 +239,11 @@ class LocaleFetch {
 
           // Save the data of imported source into the {locale_file} table
           // and update the current translation status.
-          $this->localeSource->saveSource($project, $langcode, LOCALE_TRANSLATION_CURRENT, $source->files[LOCALE_TRANSLATION_LOCAL]);
+          $this->localeSource->saveSource($project, $langcode, SourceType::Current->value, $source->getFile(SourceType::Local));
         }
       }
     }
-    elseif ($source->type == LOCALE_TRANSLATION_CURRENT) {
+    elseif ($source->getType() == SourceType::Current) {
       /*
        * This can happen if the \Drupal\locale\LocaleFetch::batchImport()
        * batch was interrupted
@@ -311,21 +326,21 @@ class LocaleFetch {
     $failure = $checked = FALSE;
     $options += [
       'finish_feedback' => TRUE,
-      'use_remote' => locale_translation_use_remote_source(),
+      'use_remote' => $this->configFactory->get('locale.settings')->get('translation.use_source') == TranslationUpdateMode::RemoteAndLocal->value,
     ];
     $source = $this->localeSource->loadSource($project, $langcode);
 
     // Check the status of local translation files.
-    if (isset($source->files[LOCALE_TRANSLATION_LOCAL])) {
+    if ($source->getFile(SourceType::Local)) {
       if ($file = $this->localeSource->sourceCheckFile($source)) {
-        $this->localeSource->saveSource($source->name, $source->langcode, LOCALE_TRANSLATION_LOCAL, $file);
+        $this->localeSource->saveSource($source->name, $source->langcode, SourceType::Local->value, $file);
       }
       $checked = TRUE;
     }
 
     // Check the status of remote translation files.
-    if ($options['use_remote'] && isset($source->files[LOCALE_TRANSLATION_REMOTE])) {
-      $remote_file = $source->files[LOCALE_TRANSLATION_REMOTE];
+    if ($options['use_remote'] && $source->getFile(SourceType::Remote)) {
+      $remote_file = $source->getFile(SourceType::Remote);
       if ($langcode === 'en') {
         // drupal.org does not support english as translation.
         $uri = $this->localeSource->buildServerPattern($source, strtr(\Drupal::TRANSLATION_DEFAULT_SERVER_PATTERN, ['%language' => $langcode]));
@@ -334,14 +349,14 @@ class LocaleFetch {
         }
       }
 
-      $remoteFileInfo = $this->localeFileManager->checkRemoteFileStatus($remote_file->uri);
+      $remoteFileInfo = $failure ? NULL : $this->localeFileManager->checkRemoteFileStatus($remote_file->uri);
       if (!$failure && $remoteFileInfo->status !== RemoteFileStatus::Error) {
         // Update the file object with the result data. In case of a redirect we
         // store the resulting uri.
         if ($remoteFileInfo->lastModified) {
           $remote_file->uri = $remoteFileInfo->location ?? $remote_file->uri;
           $remote_file->timestamp = $remoteFileInfo->lastModified;
-          $this->localeSource->saveSource($source->name, $source->langcode, LOCALE_TRANSLATION_REMOTE, $remote_file);
+          $this->localeSource->saveSource($source->name, $source->langcode, SourceType::Remote->value, $remote_file);
         }
         // @todo What to do with when the file is not found (404)? To prevent
         //   re-checking within the TTL (1day, 1week) we can set a last_checked

@@ -8,7 +8,6 @@ recipes:
   - core_recommended_performance
   - core_recommended_maintenance
   - core_recommended_admin_theme
-  - core_recommended_front_end_theme
   - user_picture
   # Provides a fallback text format which is available to all users.
   - restricted_html_format
@@ -32,8 +31,9 @@ config:
   # all of the config strictly.
   strict: true
   import:
-    claro:
-      - block.block.claro_help
+    default_admin:
+      - block.block.default_admin_help
+      - block.block.default_admin_login
     image:
       - image.style.large
       - image.style.thumbnail
@@ -46,10 +46,7 @@ config:
       - views.view.archive
       - views.view.content
       - views.view.content_recent
-      - views.view.frontpage
       - views.view.glossary
-    olivero:
-      - block.block.olivero_help
     user:
       - core.entity_view_mode.user.compact
       - views.view.user_admin_people
@@ -59,9 +56,9 @@ config:
     node.settings:
       simpleConfigUpdate:
         use_admin_theme: true
-    system.site:
+    system.theme:
       simpleConfigUpdate:
-        page.front: /node
+        default: default_admin
     user.role.anonymous:
       grantPermission: 'access content'
     user.role.authenticated:
@@ -75,9 +72,7 @@ config:
         - 'access files overview'
         - 'access navigation'
         - 'administer url aliases'
-        - 'create terms in tags'
         - 'create url aliases'
-        - 'edit terms in tags'
         - 'delete own files'
         - 'revert all revisions'
         - 'view all revisions'

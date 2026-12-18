@@ -36,6 +36,7 @@ class Upgrade6Test extends MigrateUpgradeExecuteTestBase {
     'telephone',
     'update',
     'shortcut',
+    'text_with_summary',
   ];
 
   /**
@@ -81,7 +82,7 @@ class Upgrade6Test extends MigrateUpgradeExecuteTestBase {
    */
   protected function getEntityCounts(): array {
     return [
-      'block' => 33,
+      'block' => 22,
       'block_content' => 2,
       'block_content_type' => 1,
       'comment' => 8,
@@ -104,7 +105,7 @@ class Upgrade6Test extends MigrateUpgradeExecuteTestBase {
       'node_type' => 13,
       'shortcut' => 0,
       'shortcut_set' => 1,
-      'action' => 30,
+      'action' => 24,
       'menu' => 10,
       'path_alias' => 8,
       'taxonomy_term' => 15,
@@ -113,12 +114,13 @@ class Upgrade6Test extends MigrateUpgradeExecuteTestBase {
       'user_role' => 7,
       'menu_link_content' => 10,
       'view' => 14,
-      'date_format' => 12,
+      'date_format' => 11,
       'entity_form_display' => 28,
       'entity_form_mode' => 1,
       'entity_view_display' => 53,
       'entity_view_mode' => 12,
       'base_field_override' => 39,
+      'design_token' => 0,
     ];
   }
 

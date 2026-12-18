@@ -159,3 +159,7 @@ body:has(.admin--navigation-top-bar .sticky-form-actions) :where(#default_admin_
 :where(.edit-form) .sticky-form-actions [data-drupal-selector="edit-delete"] {
   display: none;
 }
+
+#block-default-admin-page-title {
+  margin-block: var(--admin-space-l) var(--admin-space-xs);
+}

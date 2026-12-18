@@ -143,7 +143,7 @@ class AddItemToToolbarConfigActionTest extends KernelTestBase {
    */
   public function testEmptyItemListIsRejected(): void {
     $this->expectException(ConfigActionException::class);
-    $this->expectExceptionMessage('The editor:addItemsToToolbar config action requires one or more toolbar items.');
+    $this->expectExceptionMessageIs('The editor:addItemsToToolbar config action requires one or more toolbar items.');
     $this->container->get('plugin.manager.config_action')
       ->applyAction('editor:addItemsToToolbar', 'editor.editor.filter_test', []);
   }
@@ -153,7 +153,7 @@ class AddItemToToolbarConfigActionTest extends KernelTestBase {
    */
   public function testInvalidItemTypeIsRejected(): void {
     $this->expectException(ConfigActionException::class);
-    $this->expectExceptionMessage('The editor:addItemsToToolbar config action requires each toolbar item to be a string or an array of options.');
+    $this->expectExceptionMessageIs('The editor:addItemsToToolbar config action requires each toolbar item to be a string or an array of options.');
     $this->container->get('plugin.manager.config_action')
       ->applyAction('editor:addItemsToToolbar', 'editor.editor.filter_test', [123]);
   }
@@ -163,7 +163,7 @@ class AddItemToToolbarConfigActionTest extends KernelTestBase {
    */
   public function testMissingItemNameIsRejected(): void {
     $this->expectException(ConfigActionException::class);
-    $this->expectExceptionMessage("The editor:addItemsToToolbar config action requires each toolbar item to define an 'item_name' string.");
+    $this->expectExceptionMessageIs("The editor:addItemsToToolbar config action requires each toolbar item to define an 'item_name' string.");
     $this->container->get('plugin.manager.config_action')
       ->applyAction('editor:addItemsToToolbar', 'editor.editor.filter_test', [['position' => 0]]);
   }
@@ -184,7 +184,7 @@ class AddItemToToolbarConfigActionTest extends KernelTestBase {
     ]);
 
     $this->expectException(InvalidConfigException::class);
-    $this->expectExceptionMessage("There were validation errors in editor.editor.filter_test:\n- settings.toolbar.items.3: The provided toolbar item <em class=\"placeholder\">bogus_item</em> is not valid.");
+    $this->expectExceptionMessageIs("There were validation errors in editor.editor.filter_test:\n- settings.toolbar.items.3: The provided toolbar item <em class=\"placeholder\">bogus_item</em> is not valid.");
     RecipeRunner::processRecipe($recipe);
   }
 
@@ -204,7 +204,7 @@ config:
 YAML;
 
     $this->expectException(ConfigActionException::class);
-    $this->expectExceptionMessage('The editor:addItemToToolbar config action only works with editors that use CKEditor 5.');
+    $this->expectExceptionMessageIs('The editor:addItemToToolbar config action only works with editors that use CKEditor 5.');
     RecipeRunner::processRecipe($this->createRecipe($recipe));
   }
 

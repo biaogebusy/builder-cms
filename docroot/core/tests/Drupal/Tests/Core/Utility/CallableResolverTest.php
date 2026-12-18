@@ -54,8 +54,8 @@ class CallableResolverTest extends UnitTestCase {
           return __METHOD__ . '+' . $suffix;
         },
         PHP_VERSION_ID >= 80400 ?
-        '{closure:Drupal\Tests\Core\Utility\CallableResolverTest::testCallbackResolver():53}' :
-        'Drupal\Tests\Core\Utility\{closure}',
+          '{closure:Drupal\Tests\Core\Utility\CallableResolverTest::testCallbackResolver():53}' :
+          'Drupal\Tests\Core\Utility\{closure}',
       ],
       'First-class callable function' => [
         $this->method(...),
@@ -68,8 +68,8 @@ class CallableResolverTest extends UnitTestCase {
       'Arrow function' => [
         fn($suffix): string => __METHOD__ . '+' . $suffix,
         PHP_VERSION_ID >= 80400 ?
-        '{closure:Drupal\Tests\Core\Utility\CallableResolverTest::testCallbackResolver():69}' :
-        'Drupal\Tests\Core\Utility\{closure}',
+          '{closure:Drupal\Tests\Core\Utility\CallableResolverTest::testCallbackResolver():69}' :
+          'Drupal\Tests\Core\Utility\{closure}',
       ],
       'Static function' => [
         '\Drupal\Tests\Core\Utility\NoInstantiationMockStaticCallable::staticMethod',
@@ -123,7 +123,7 @@ class CallableResolverTest extends UnitTestCase {
   #[DataProvider('callableResolverExceptionHandlingTestCases')]
   public function testCallbackResolverExceptionHandling($definition, $exception_class, $exception_message): void {
     $this->expectException($exception_class);
-    $this->expectExceptionMessage($exception_message);
+    $this->expectExceptionMessageIs($exception_message);
     $this->resolver->getCallableFromDefinition($definition);
   }
 
@@ -144,6 +144,11 @@ class CallableResolverTest extends UnitTestCase {
       ],
       'Missing method on class, array notation' => [
         [\stdClass::class, 'method_not_exists'],
+        \InvalidArgumentException::class,
+        'The callable definition provided "[stdClass,method_not_exists]" is not a valid callable.',
+      ],
+      'Missing method on object, array notation' => [
+        [new \stdClass(), 'method_not_exists'],
         \InvalidArgumentException::class,
         'The callable definition provided "[stdClass,method_not_exists]" is not a valid callable.',
       ],

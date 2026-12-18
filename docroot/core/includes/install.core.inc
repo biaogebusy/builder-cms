@@ -5,6 +5,8 @@
  * API functions for installing Drupal.
  */
 
+use Drupal\user\LoginFinalizer;
+use Drupal\Component\Utility\Crypt;
 use Drupal\Component\Utility\UrlHelper;
 use Drupal\Core\Batch\BatchBuilder;
 use Drupal\Core\Cache\NullBackend;
@@ -34,6 +36,9 @@ use Drupal\Core\Site\Settings;
 use Drupal\Core\StringTranslation\Translator\FileTranslation;
 use Drupal\Core\StackMiddleware\ReverseProxyMiddleware;
 use Drupal\Core\DependencyInjection\ContainerBuilder;
+use Drupal\Core\Extension\Extension;
+use Drupal\Core\Extension\Install\TasksInterface;
+use Drupal\Core\Extension\ModuleWeight;
 use Drupal\Core\Url;
 use Drupal\language\ConfigurableLanguageManagerInterface;
 use Drupal\language\Entity\ConfigurableLanguage;
@@ -171,6 +176,7 @@ function install_drupal($class_loader, $settings = [], ?callable $callback = NUL
         $finish_url = $install_state['profile_info']['distribution']['install']['finish_url'];
       }
       install_goto($finish_url);
+      \Drupal::service('cache_prewarmer')->preWarmAllCaches();
     }
   }
 }
@@ -209,6 +215,9 @@ function install_state_defaults(): array {
     'config_verified' => FALSE,
     // TRUE when there is a valid database connection.
     'database_verified' => FALSE,
+    // TRUE when a database configured in settings.php failed validation at
+    // the beginning of this request.
+    'configured_database_failed' => FALSE,
     // TRUE when a valid settings.php exists (containing both database
     // connection information and config directory names).
     'settings_verified' => FALSE,
@@ -250,7 +259,7 @@ function install_state_defaults(): array {
     // An array of available installation profiles.
     'profiles' => [],
     // The name of the theme to use during installation.
-    'theme' => 'claro',
+    'theme' => InstallerKernel::INSTALL_THEME,
     // The server URL where the interface translation files can be downloaded.
     // Tokens in the pattern will be replaced by appropriate values for the
     // required translation file.
@@ -454,19 +463,6 @@ function install_begin_request($class_loader, &$install_state): void {
   $container->get('string_translation')
     ->addTranslator($container->get('string_translator.file_translation'));
 
-  /** @var \Drupal\Core\Extension\ModuleExtensionList $module_list */
-  $module_list = \Drupal::service('extension.list.module');
-  /** @var \Drupal\Core\Extension\ProfileExtensionList $profile_list */
-  $profile_list = \Drupal::service('extension.list.profile');
-
-  // Prime \Drupal\Core\Extension\ExtensionList::getPathname()'s static cache.
-  foreach ($install_state['profiles'] as $name => $profile) {
-    // Profile path is set in both module and profile lists. See
-    // \Drupal\Core\Config\ConfigInstaller::getProfileStorages for example.
-    $profile_list->setPathname($name, $profile->getPathname());
-    $module_list->setPathname($name, $profile->getPathname());
-  }
-
   $profile = _install_select_profile($install_state);
   if ($profile !== NULL) {
     $install_state['parameters']['profile'] = $profile;
@@ -507,14 +503,28 @@ function install_begin_request($class_loader, &$install_state): void {
   // accessing the database before it is set up yet.)
   drupal_maintenance_theme();
 
-  if (!$install_state['database_verified']) {
+  if (!$install_state['settings_verified']) {
     // Do not install over an existing installation. The call to
     // install_verify_database_ready() will throw an AlreadyInstalledException
     // if this is the case.
-    install_verify_database_ready();
+    try {
+      install_verify_database_ready();
+    }
+    catch (AlreadyInstalledException $e) {
+      throw $e;
+    }
+    catch (InstallerException) {
+      $install_state['configured_database_failed'] = TRUE;
+    }
   }
-  // Verify the last completed task in the database, if there is one.
   $task = install_verify_completed_task();
+  // The install_time state value is set when the installation finishes.
+  if ($task === 'done' || (!empty($task) && \Drupal::state()->get('install_time'))) {
+    throw new AlreadyInstalledException($container->get('string_translation'));
+  }
+  if ($install_state['interactive'] && !empty($task) && \Drupal::state()->get('install_session_token') === NULL) {
+    throw new AlreadyInstalledException($container->get('string_translation'));
+  }
 
   // Ensure that the active configuration is empty before installation starts.
   if ($install_state['config_verified'] && empty($task)) {
@@ -861,11 +871,19 @@ function install_tasks($install_state): array {
       if (file_exists($profile_install_file)) {
         include_once \Drupal::root() . '/' . $profile_install_file;
       }
-      $function = $install_state['parameters']['profile'] . '_install_tasks';
-      if (function_exists($function)) {
-        $result = $function($install_state);
-        if (is_array($result)) {
-          $tasks += $result;
+      $profile_tasks = install_get_tasks($install_state['profiles'][$profile], $install_state);
+
+      if (!empty($profile_tasks)) {
+        $tasks += $profile_tasks;
+      }
+      else {
+        $function = $install_state['parameters']['profile'] . '_install_tasks';
+        if (function_exists($function)) {
+          @trigger_error('Procedural hook_install_tasks() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use TasksInterface instead. See https://www.drupal.org/node/3623397', E_USER_DEPRECATED);
+          $result = $function($install_state);
+          if (is_array($result)) {
+            $tasks += $result;
+          }
         }
       }
     }
@@ -885,9 +903,15 @@ function install_tasks($install_state): array {
   // Allow the installation profile to modify the full list of tasks.
   if (!empty($install_state['parameters']['profile'])) {
     $profile = $install_state['parameters']['profile'];
-    if ($install_state['profiles'][$profile]->load()) {
+    // Load the profile file if it exists so TasksInterface::alter can rely on
+    // functions in it.
+    $install_state['profiles'][$profile]->load();
+    $profile_tasks_altered = install_alter_tasks($install_state['profiles'][$profile], $tasks, $install_state);
+
+    if (!$profile_tasks_altered) {
       $function = $install_state['parameters']['profile'] . '_install_tasks_alter';
       if (function_exists($function)) {
+        @trigger_error('Procedural hook_install_tasks_alter() is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Use TasksInterface instead. See https://www.drupal.org/node/3623397', E_USER_DEPRECATED);
         $function($tasks, $install_state);
       }
     }
@@ -1164,8 +1188,9 @@ function install_verify_database_settings($site_path) {
  * Verify that the database is ready (no existing Drupal installation).
  *
  * @throws \Drupal\Core\Installer\Exception\AlreadyInstalledException
- *   Thrown when the database already has a table that would be created by
- *   installing the System module.
+ *   Thrown when the database already has a Drupal key_value table.
+ * @throws \Drupal\Core\Installer\Exception\InstallerException
+ *   Thrown when the database cannot be checked.
  */
 function install_verify_database_ready(): void {
   $system_schema = system_schema();
@@ -1176,9 +1201,8 @@ function install_verify_database_ready(): void {
     try {
       $existing_install = Database::getConnection()->schema()->tableExists($table);
     }
-    // Do not trigger an error if the database query fails, since the database
-    // might not be set up yet.
     catch (\Exception) {
+      throw new InstallerException('The configured database could not be verified.', 'Requirements problem');
     }
   }
   if ($existing_install) {
@@ -1561,12 +1585,26 @@ function install_load_profile(&$install_state): void {
 /**
  * Performs a full bootstrap of Drupal during installation.
  */
-function install_bootstrap_full(): void {
+function install_bootstrap_full(&$install_state): void {
   // Store the session on the request object and start it.
   /** @var \Symfony\Component\HttpFoundation\Session\SessionInterface $session */
   $session = \Drupal::service('session');
   \Drupal::request()->setSession($session);
   $session->start();
+
+  // Only the browser session that reached this point first can continue the
+  // installation.
+  if ($install_state['interactive']) {
+    $hash = \Drupal::state()->get('install_session_token');
+    if ($hash === NULL) {
+      $token = Crypt::randomBytesBase64();
+      $session->set('install_session_token', $token);
+      \Drupal::state()->set('install_session_token', Crypt::hashBase64($token));
+    }
+    elseif (!hash_equals($hash, Crypt::hashBase64((string) $session->get('install_session_token')))) {
+      throw new InstallerException('The installation can only be continued in the browser session that started it.', 'Access denied');
+    }
+  }
 }
 
 /**
@@ -1645,6 +1683,18 @@ function install_profile_modules(&$install_state) {
   $batch_builder
     ->setTitle(t('Installing @drupal', ['@drupal' => drupal_install_profile_distribution_name()]))
     ->setErrorMessage(t('The installation has encountered an error.'));
+
+  // If the profile has a list of recipes to apply, add them to the batch job.
+  $recipes = array_map(
+    Recipe::createFromDirectory(...),
+    $install_state['profile_info']['recipes'] ?? [],
+  );
+  foreach ($recipes as $recipe) {
+    foreach (RecipeRunner::toBatchOperations($recipe) as [$callback, $arguments]) {
+      $batch_builder->addOperation($callback, $arguments);
+    }
+  }
+
   return $batch_builder->toArray();
 }
 
@@ -1812,29 +1862,33 @@ function install_finish_translations(&$install_state): array {
 function install_finished(&$install_state): void {
   $profile = $install_state['parameters']['profile'];
 
-  // Installation profiles are always loaded last.
-  module_set_weight($profile, 1000);
-
-  // Build the router once after installing all modules.
-  // This would normally happen upon KernelEvents::TERMINATE, but since the
-  // installer does not use an HttpKernel, that event is never triggered.
-  \Drupal::service('router.builder')->rebuild();
+  // If the profile has asked to be automatically uninstalled, do that.
+  if ($install_state['profile_info']['keep_profile'] ?? TRUE) {
+    // Installation profiles are always loaded last.
+    \Drupal::service(ModuleWeight::class)->set($profile, 1000);
+    // Build the router once after installing all modules.
+    // This would normally happen upon KernelEvents::TERMINATE, but since the
+    // installer does not use an HttpKernel, that event is never triggered.
+    // This is not necessary when the profile is uninstalled because
+    // uninstalling a module rebuilds the router anyway.
+    \Drupal::service('router.builder')->rebuild();
+  }
+  else {
+    \Drupal::service('module_installer')->uninstall([$profile]);
+  }
 
   if ($install_state['interactive']) {
     // Load current user and perform final login tasks.
     // This has to be done after drupal_flush_all_caches()
     // to avoid session regeneration.
     $account = User::load(1);
-    user_login_finalize($account);
+    \Drupal::service(LoginFinalizer::class)->finalizeLogin($account);
   }
-
-  $success_message = t('Congratulations, you installed @drupal!', [
-    '@drupal' => drupal_install_profile_distribution_name(),
-  ]);
-  \Drupal::messenger()->addStatus($success_message);
 
   // Record when this install ran.
   \Drupal::state()->set('install_time', \Drupal::time()->getRequestTime());
+  \Drupal::state()->delete('install_session_token');
+  \Drupal::request()->getSession()->remove('install_session_token');
 }
 
 /**
@@ -2066,8 +2120,8 @@ function install_check_requirements($install_state) {
     if (drupal_verify_install_file($site_path, FILE_EXIST, 'dir')) {
       if (drupal_verify_install_file($file, FILE_EXIST)) {
         // If it does, make sure it is writable.
-        $readable = drupal_verify_install_file($file, FILE_READABLE);
-        $writable = drupal_verify_install_file($file, FILE_WRITABLE);
+        $readable = drupal_verify_install_file($file, FILE_READABLE, auto_fix: FALSE);
+        $writable = drupal_verify_install_file($file, FILE_WRITABLE, auto_fix: FALSE);
         $exists = TRUE;
       }
     }
@@ -2100,8 +2154,8 @@ function install_check_requirements($install_state) {
         // keep the file in place. Additionally, this situation also occurs when
         // the test runner is being run be different user than the webserver.
         if (fileowner($default_file) === fileowner($file) || DRUPAL_TEST_IN_CHILD_SITE) {
-          $readable = drupal_verify_install_file($file, FILE_READABLE);
-          $writable = drupal_verify_install_file($file, FILE_WRITABLE);
+          $readable = drupal_verify_install_file($file, FILE_READABLE, auto_fix: FALSE);
+          $writable = drupal_verify_install_file($file, FILE_WRITABLE, auto_fix: FALSE);
           $exists = TRUE;
         }
         // If $file and $default_file have different owners, this probably means
@@ -2125,8 +2179,8 @@ function install_check_requirements($install_state) {
           $exists = !$deleted;
           if ($exists) {
             $settings_file_ownership_error = TRUE;
-            $readable = drupal_verify_install_file($file, FILE_READABLE);
-            $writable = drupal_verify_install_file($file, FILE_WRITABLE);
+            $readable = drupal_verify_install_file($file, FILE_READABLE, auto_fix: FALSE);
+            $writable = drupal_verify_install_file($file, FILE_WRITABLE, auto_fix: FALSE);
           }
         }
       }
@@ -2217,6 +2271,14 @@ function install_check_requirements($install_state) {
         ];
       }
     }
+  }
+  if ($install_state['configured_database_failed'] && !isset($requirements['database_install_errors'])) {
+    $requirements['database_install_errors'] = [
+      'title' => t('Database settings'),
+      'value' => t('The configured database could not be verified.'),
+      'description' => t('Check the database connection and try again.'),
+      'severity' => RequirementSeverity::Error,
+    ];
   }
   return $requirements;
 }
@@ -2560,4 +2622,59 @@ function install_recipe_batch(&$install_state) {
   }
 
   return $batch_builder->toArray();
+}
+
+/**
+ * Checks a profile for install tasks.
+ *
+ * See \Drupal\Core\Extension\Install\TasksInterface for more information.
+ *
+ * @param \Drupal\Core\Extension\Extension $extension
+ *   The extension to check install tasks for.
+ * @param array $install_state
+ *   An array of information about the current installation state.
+ *
+ * @return array
+ *   The tasks.
+ *
+ * @internal
+ */
+function install_get_tasks(Extension $extension, array &$install_state): array {
+  assert($extension->getType() === 'profile');
+  $class_name = install_get_fixed_class_name($extension, 'Install/Tasks');
+  $install_tasks = [];
+  if (class_exists($class_name) && is_subclass_of($class_name, TasksInterface::class)) {
+    $tasks_class = \Drupal::classResolver($class_name);
+    assert($tasks_class instanceof TasksInterface);
+    $install_tasks = $tasks_class->getTasks($install_state);
+  }
+  return $install_tasks;
+}
+
+/**
+ * Checks a profile for install tasks.
+ *
+ * See \Drupal\Core\Extension\Install\TasksInterface for more information.
+ *
+ * @param \Drupal\Core\Extension\Extension $extension
+ *   The extension to check install tasks for.
+ * @param array $install_state
+ *   An array of information about the current installation state.
+ *
+ * @return bool
+ *   Whether tasks were altered.
+ *
+ * @internal
+ */
+function install_alter_tasks(Extension $extension, array &$tasks, array $install_state): bool {
+  assert($extension->getType() === 'profile');
+  $class_name = install_get_fixed_class_name($extension, 'Install/Tasks');
+  $tasks_altered = FALSE;
+  if (class_exists($class_name) && is_subclass_of($class_name, TasksInterface::class)) {
+    $tasks_altered = TRUE;
+    $tasks_class = \Drupal::classResolver($class_name);
+    assert($tasks_class instanceof TasksInterface);
+    $tasks_class->alter($tasks, $install_state);
+  }
+  return $tasks_altered;
 }

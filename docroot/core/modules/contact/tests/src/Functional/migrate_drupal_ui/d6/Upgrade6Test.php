@@ -31,6 +31,7 @@ class Upgrade6Test extends MigrateUpgradeExecuteTestBase {
     'migrate_drupal_ui',
     'update',
     'shortcut',
+    'text_with_summary',
   ];
 
   /**
@@ -65,9 +66,9 @@ class Upgrade6Test extends MigrateUpgradeExecuteTestBase {
    */
   protected function getEntityCounts(): array {
     return [
-      'action' => 30,
+      'action' => 24,
       'base_field_override' => 6,
-      'block' => 28,
+      'block' => 17,
       'block_content' => 1,
       'block_content_type' => 1,
       'comment' => 1,
@@ -75,7 +76,8 @@ class Upgrade6Test extends MigrateUpgradeExecuteTestBase {
       'configurable_language' => 5,
       'contact_form' => 4,
       'contact_message' => 0,
-      'date_format' => 12,
+      'date_format' => 11,
+      'design_token' => 0,
       'editor' => 2,
       'entity_form_display' => 6,
       'entity_form_mode' => 1,
@@ -95,7 +97,7 @@ class Upgrade6Test extends MigrateUpgradeExecuteTestBase {
       'shortcut' => 0,
       'shortcut_set' => 1,
       'taxonomy_term' => 1,
-      'taxonomy_vocabulary' => 1,
+      'taxonomy_vocabulary' => 0,
       'user' => 3,
       'user_role' => 7,
       'view' => 14,

@@ -58,17 +58,17 @@ final class PropertyInfoLoader implements LoaderInterface
 
         $loaded = false;
         $enabledForClass = $this->isAutoMappingEnabledForClass($metadata, $this->classValidatorRegexp);
+        $reflectionClass = $metadata->getReflectionClass();
         foreach ($properties as $property) {
             if (false === $this->accessExtractor->isWritable($className, $property)) {
                 continue;
             }
 
-            if (!property_exists($className, $property)) {
+            if (!$reflectionClass->hasProperty($property)) {
                 continue;
             }
 
-            $types = $this->getPropertyTypes($className, $property);
-            if (null === $types) {
+            if (\PHP_VERSION_ID >= 80400 && ($reflectionProperty = $reflectionClass->getProperty($property))->isVirtual() && !$reflectionProperty->hasHook(\PropertyHookType::Get)) {
                 continue;
             }
 
@@ -101,6 +101,11 @@ final class PropertyInfoLoader implements LoaderInterface
             }
 
             if (!$enabledForProperty) {
+                continue;
+            }
+
+            $types = $this->getPropertyTypes($className, $property);
+            if (null === $types) {
                 continue;
             }
 
@@ -214,7 +219,17 @@ final class PropertyInfoLoader implements LoaderInterface
         // BC layer for type-info < 7.2
         if (!interface_exists(CompositeTypeInterface::class)) {
             if ($type instanceof UnionType || $type instanceof IntersectionType) {
-                return ($type->isA(TypeIdentifier::INT) || $type->isA(TypeIdentifier::FLOAT) || $type->isA(TypeIdentifier::STRING) || $type->isA(TypeIdentifier::BOOL)) ? new Type(['type' => 'scalar']) : null;
+                foreach ($type->getTypes() as $composedType) {
+                    foreach ([TypeIdentifier::INT, TypeIdentifier::FLOAT, TypeIdentifier::STRING, TypeIdentifier::BOOL, TypeIdentifier::TRUE, TypeIdentifier::FALSE, TypeIdentifier::NULL] as $scalarIdentifier) {
+                        if ($composedType->isA($scalarIdentifier)) {
+                            continue 2;
+                        }
+                    }
+
+                    return null;
+                }
+
+                return new Type(['type' => 'scalar']);
             }
 
             $baseType = $type->getBaseType();
@@ -231,14 +246,21 @@ final class PropertyInfoLoader implements LoaderInterface
         }
 
         if ($type instanceof CompositeTypeInterface) {
-            return $type->isIdentifiedBy(
-                TypeIdentifier::INT,
-                TypeIdentifier::FLOAT,
-                TypeIdentifier::STRING,
-                TypeIdentifier::BOOL,
-                TypeIdentifier::TRUE,
-                TypeIdentifier::FALSE,
-            ) ? new Type(type: 'scalar') : null;
+            foreach ($type->getTypes() as $composedType) {
+                if (!$composedType->isIdentifiedBy(
+                    TypeIdentifier::INT,
+                    TypeIdentifier::FLOAT,
+                    TypeIdentifier::STRING,
+                    TypeIdentifier::BOOL,
+                    TypeIdentifier::TRUE,
+                    TypeIdentifier::FALSE,
+                    TypeIdentifier::NULL,
+                )) {
+                    return null;
+                }
+            }
+
+            return new Type(type: 'scalar');
         }
 
         while ($type instanceof WrappingTypeInterface) {

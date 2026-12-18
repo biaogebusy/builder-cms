@@ -15,8 +15,11 @@ use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use Twig\Environment;
 use Twig\Markup as TwigMarkup;
+
+// cspell:ignore phpggc
 
 /**
  * Tests Drupal\Core\Template\Attribute.
@@ -24,6 +27,22 @@ use Twig\Markup as TwigMarkup;
 #[CoversClass(Attribute::class)]
 #[Group('Template')]
 class AttributeTest extends UnitTestCase {
+
+  /**
+   * Tests AttributeValueBase copy.
+   */
+  public function testAttributeValueBaseCopy(): void {
+    $original_attributes = new Attribute([
+      'checked' => TRUE,
+      'class' => ['who', 'is', 'on'],
+      'id' => 'first',
+    ]);
+    $attributes['selected'] = $original_attributes['checked'];
+    $attributes['id'] = $original_attributes['id'];
+    $attributes = new Attribute($attributes);
+    $this->assertSame(' checked class="who is on" id="first"', (string) $original_attributes, 'Original boolean value used with original name.');
+    $this->assertSame(' selected id="first"', (string) $attributes, 'Original boolean value used with new name.');
+  }
 
   /**
    * Tests the constructor of the attribute class.
@@ -372,7 +391,24 @@ class AttributeTest extends UnitTestCase {
   }
 
   public static function providerTestAttributeValues(): array {
-    $data = [];
+    $data = [
+      'HTML-encoded attribute name' => [['&"\'<>' => 'value'], ' &amp;&quot;&#039;&lt;&gt;="value"'],
+      'HTML-encoded attribute value' => [['title' => '&"\'<>'], ' title="&amp;&quot;&#039;&lt;&gt;"'],
+      'multi-value attribute' => [['class' => ['first', 'last']], ' class="first last"'],
+      'true boolean attribute' => [['disabled' => TRUE], ' disabled'],
+      'false boolean attribute' => [['disabled' => FALSE], ''],
+      'empty attribute value' => [['alt' => ''], ' alt=""'],
+      'null attribute value' => [['alt' => NULL], ''],
+      'multiple attributes' => [
+        [
+          'id' => 'id-test',
+          'class' => ['first', 'last'],
+          'alt' => 'Alternate',
+        ],
+        ' id="id-test" class="first last" alt="Alternate"',
+      ],
+      'empty attributes array' => [[], ''],
+    ];
 
     $string = '"> <script>alert(123)</script>"';
     $data['safe-object-xss1'] = [['title' => Markup::create($string)], ' title="&quot;&gt; alert(123)&quot;"'];
@@ -547,6 +583,21 @@ class AttributeTest extends UnitTestCase {
     $attributes = new Attribute(['class' => ['example-class']]);
     $this->expectException(\TypeError::class);
     $attributes->merge('not an array');
+  }
+
+  /**
+   * Tests type enforcement in \Drupal\Core\Template\Attribute::__toString.
+   */
+  #[IgnoreDeprecations]
+  public function testAttributeGadgetChain(): void {
+    // The Gadget Chain itself may trigger a deprecation before the Exception
+    // that prevents the payload from executing is thrown, so we ignore
+    // deprecations for this test.
+    $payload = 'O:30:"Drupal\Core\Template\Attribute":1:{s:7:"storage";a:1:{i:0;O:27:"Drupal\views\ViewExecutable":1:{s:17:"serializationData";a:9:{s:4:"args";N;s:15:"current_display";N;s:12:"current_page";N;s:6:"dom_id";N;s:8:"executed";N;s:12:"exposed_data";N;s:13:"exposed_input";N;s:17:"exposed_raw_input";N;s:7:"storage";N;}}}}';
+    $this->expectException(\RuntimeException::class);
+    $this->expectExceptionMessage('Unexpected type for $value (Drupal\views\ViewExecutable).');
+    // The print is to invoke the __toString() method.
+    print unserialize($payload);
   }
 
 }

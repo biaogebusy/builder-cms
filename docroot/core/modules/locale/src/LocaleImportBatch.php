@@ -37,7 +37,13 @@ class LocaleImportBatch {
      */
     #[AutowireServiceClosure('logger.channel.locale')]
     protected readonly \Closure $logger,
-  ) {}
+    protected ?LocaleJs $localeJs,
+  ) {
+    if ($this->localeJs === NULL) {
+      @trigger_error('Calling ' . __METHOD__ . '() without the $localeJs argument is deprecated in drupal:11.5.0 and it will be required in drupal:12.0.0. See https://www.drupal.org/project/drupal/issues/3619103', E_USER_DEPRECATED);
+      $this->localeJs = \Drupal::service(LocaleJs::class);
+    }
+  }
 
   /**
    * Build a locale batch from an array of files.
@@ -52,8 +58,9 @@ class LocaleImportBatch {
    *     Drupal\locale\PoDatabaseWriter. Optional, defaults to an empty array.
    *   - 'customized': Flag indicating whether the strings imported from $file
    *     are customized translations or come from a community source. Use
-   *     LOCALE_CUSTOMIZED or LOCALE_NOT_CUSTOMIZED. Optional, defaults to
-   *     LOCALE_NOT_CUSTOMIZED.
+   *     LocaleDefaultOptions::CUSTOMIZED or
+   *     LocaleDefaultOptions::NOT_CUSTOMIZED. Optional, defaults to
+   *     LocaleDefaultOptions::NOT_CUSTOMIZED.
    *   - 'finish_feedback': Whether or not to give feedback to the user when the
    *     batch is finished. Optional, defaults to TRUE.
    *
@@ -63,7 +70,7 @@ class LocaleImportBatch {
   public function buildBatch(array $files, array $options): array|bool {
     $options += [
       'overwrite_options' => [],
-      'customized' => LOCALE_NOT_CUSTOMIZED,
+      'customized' => LocaleDefaultOptions::NOT_CUSTOMIZED,
       'finish_feedback' => TRUE,
     ];
     if (count($files)) {
@@ -105,8 +112,9 @@ class LocaleImportBatch {
    *     Drupal\locale\PoDatabaseWriter. Optional, defaults to an empty array.
    *   - 'customized': Flag indicating whether the strings imported from $file
    *     are customized translations or come from a community source. Use
-   *     LOCALE_CUSTOMIZED or LOCALE_NOT_CUSTOMIZED. Optional, defaults to
-   *     LOCALE_NOT_CUSTOMIZED.
+   *     LocaleDefaultOptions::CUSTOMIZED or
+   *     LocaleDefaultOptions::NOT_CUSTOMIZED. Optional, defaults to
+   *     LocaleDefaultOptions::NOT_CUSTOMIZED.
    *   - 'message': Alternative message to display during import. Note, this
    *     must be sanitized text.
    * @param array|\ArrayAccess $context
@@ -116,7 +124,7 @@ class LocaleImportBatch {
     // Merge the default values in the $options array.
     $options += [
       'overwrite_options' => [],
-      'customized' => LOCALE_NOT_CUSTOMIZED,
+      'customized' => LocaleDefaultOptions::NOT_CUSTOMIZED,
     ];
 
     if (isset($file->langcode) && $file->langcode != LanguageInterface::LANGCODE_NOT_SPECIFIED) {
@@ -272,7 +280,7 @@ class LocaleImportBatch {
       $next = array_slice($context['sandbox']['refresh']['strings'], 0, 100);
       array_splice($context['sandbox']['refresh']['strings'], 0, count($next));
       // Clear cache and force refresh of JavaScript translations.
-      _locale_refresh_translations($context['sandbox']['refresh']['languages'], $next);
+      $this->localeJs->refreshTranslations($context['sandbox']['refresh']['languages'], $next);
       // Check whether we need to refresh configuration objects.
       if ($names = $this->localeConfigManager->getStringNames($next)) {
         $context['sandbox']['refresh']['names_finished'] = $context['finished'];
@@ -301,10 +309,10 @@ class LocaleImportBatch {
       $additions = $updates = $deletes = $skips = 0;
       if (isset($results['failed_files'])) {
         if ($this->moduleHandler->moduleExists('dblog') && $this->currentUser->hasPermission('access site reports')) {
-          $message = $this->translation->formatPlural(count($results['failed_files']), 'One translation file could not be imported. <a href=":url">See the log</a> for details.', '@count translation files could not be imported. <a href=":url">See the log</a> for details.', [':url' => Url::fromRoute('dblog.overview')->toString()]);
+          $message = $this->translation->formatPlural(count($results['failed_files']), '@count translation file could not be imported. <a href=":url">See the log</a> for details.', '@count translation files could not be imported. <a href=":url">See the log</a> for details.', [':url' => Url::fromRoute('dblog.overview')->toString()]);
         }
         else {
-          $message = $this->translation->formatPlural(count($results['failed_files']), 'One translation file could not be imported. See the log for details.', '@count translation files could not be imported. See the log for details.');
+          $message = $this->translation->formatPlural(count($results['failed_files']), '@count translation file could not be imported. See the log for details.', '@count translation files could not be imported. See the log for details.');
         }
         $this->messenger->addError($message);
       }
@@ -329,7 +337,7 @@ class LocaleImportBatch {
           }
         }
         $this->messenger->addStatus($this->translation->formatPlural(count($results['files']),
-          'One translation file imported. %number translations were added, %update translations were updated and %delete translations were removed.',
+          '@count translation file imported. %number translations were added, %update translations were updated and %delete translations were removed.',
           '@count translation files imported. %number translations were added, %update translations were updated and %delete translations were removed.',
           ['%number' => $additions, '%update' => $updates, '%delete' => $deletes]
         ));
@@ -341,10 +349,10 @@ class LocaleImportBatch {
 
         if ($skips) {
           if ($this->moduleHandler->moduleExists('dblog') && $this->currentUser->hasPermission('access site reports')) {
-            $message = $this->translation->formatPlural($skips, 'One translation string was skipped because of disallowed or malformed HTML. <a href=":url">See the log</a> for details.', '@count translation strings were skipped because of disallowed or malformed HTML. <a href=":url">See the log</a> for details.', [':url' => Url::fromRoute('dblog.overview')->toString()]);
+            $message = $this->translation->formatPlural($skips, '@count translation string was skipped because of disallowed or malformed HTML. <a href=":url">See the log</a> for details.', '@count translation strings were skipped because of disallowed or malformed HTML. <a href=":url">See the log</a> for details.', [':url' => Url::fromRoute('dblog.overview')->toString()]);
           }
           else {
-            $message = $this->translation->formatPlural($skips, 'One translation string was skipped because of disallowed or malformed HTML. See the log for details.', '@count translation strings were skipped because of disallowed or malformed HTML. See the log for details.');
+            $message = $this->translation->formatPlural($skips, '@count translation string was skipped because of disallowed or malformed HTML. See the log for details.', '@count translation strings were skipped because of disallowed or malformed HTML. See the log for details.');
           }
           $this->messenger->addWarning($message);
           $logger->warning('@count disallowed HTML string(s) in files: @files.', [

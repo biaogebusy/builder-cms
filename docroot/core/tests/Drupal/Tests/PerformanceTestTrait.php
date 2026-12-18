@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Drupal\Tests;
 
 use Drupal\Core\Database\Event\DatabaseEvent;
+use Drupal\Core\File\FileSystemInterface;
+use Drupal\Core\Serialization\Yaml;
 use Drupal\performance_test\Cache\CacheTagOperation;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\Contrib\Otlp\OtlpHttpTransportFactory;
@@ -24,6 +26,13 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
  * @ingroup testing
  */
 trait PerformanceTestTrait {
+
+  /**
+   * List of regular expressions of asset paths to exclude from network check.
+   *
+   * @var list<string>
+   */
+  protected array $excludedAssetsPathRegexps = [];
 
   /**
    * Helper for ::setUp().
@@ -171,7 +180,7 @@ trait PerformanceTestTrait {
         }
       }
       foreach ($performance_test_data['cache_tag_operations'] as $operation) {
-        match($operation['operation']) {
+        match ($operation['operation']) {
           CacheTagOperation::GetCurrentChecksum => $cache_tag_checksum_count++,
           CacheTagOperation::IsValid => $cache_tag_is_valid_count++,
           CacheTagOperation::InvalidateTags => $cache_tag_invalidation_count++,
@@ -402,25 +411,23 @@ trait PerformanceTestTrait {
     foreach ($stylesheet_urls as $url) {
       $stylesheet_count++;
       if (!str_starts_with($url, $GLOBALS['base_url'])) {
-        $stylesheet_bytes += strlen(file_get_contents($url));
+        $stylesheet_bytes += $this->getBytesSize($url);
       }
       else {
         if ($GLOBALS['base_path'] === '/') {
           $filename = ltrim(parse_url($url, PHP_URL_PATH), '/');
-          $stylesheet_bytes += strlen(file_get_contents($filename));
+          $stylesheet_bytes += $this->getBytesSize($filename);
         }
         else {
           $filename = str_replace($GLOBALS['base_path'], '', parse_url($url, PHP_URL_PATH));
-          // Strip the basepath from the contents of the file so that tests
-          // running in a subdirectory get the same results.
-          $stylesheet_bytes += strlen(str_replace($GLOBALS['base_path'], '/', file_get_contents($filename)));
+          $stylesheet_bytes += $this->getBytesSize($filename, TRUE);
         }
       }
     }
     foreach ($script_urls as $url) {
       $script_count++;
       if (!str_starts_with($url, $GLOBALS['base_url'])) {
-        $script_bytes += strlen(file_get_contents($url));
+        $script_bytes += $this->getBytesSize($url);
       }
       else {
         if ($GLOBALS['base_path'] === '/') {
@@ -429,7 +436,7 @@ trait PerformanceTestTrait {
         else {
           $filename = str_replace($GLOBALS['base_path'], '', parse_url($url, PHP_URL_PATH));
         }
-        $script_bytes += strlen(file_get_contents($filename));
+        $script_bytes += $this->getBytesSize($filename);
       }
     }
 
@@ -673,16 +680,11 @@ trait PerformanceTestTrait {
     array $expected,
     PerformanceData $performance_data,
   ): void {
-    // Allow those metrics to have a range of +/- 500 bytes, so small changes
-    // are not significant enough to break tests.
-    $assertRange = [
-      'ScriptBytes',
-      'StylesheetBytes',
-    ];
     $values = [];
     foreach ($expected as $name => $metric) {
-      if (in_array($name, $assertRange)) {
-        $this->assertCountBetween($metric - 2000, $metric + 2000, $performance_data->{"get$name"}(), "Asserting $name");
+      if (str_ends_with($name, 'Bytes')) {
+        $tolerance = $this->calculateAllowedByteTolerance($metric);
+        $this->assertCountBetween($metric - $tolerance, $metric + $tolerance, $performance_data->{"get$name"}(), "Asserting $name");
         unset($expected[$name]);
       }
       else {
@@ -691,6 +693,22 @@ trait PerformanceTestTrait {
     }
     $this->assertSame($expected, $values);
 
+  }
+
+  /**
+   * Returns how much a bytes metric is allowed to vary without failing.
+   *
+   * A range of bytes is allowed so that minor changes to CSS/JS files are
+   * possible without requiring performance test updates.
+   *
+   * @param int $bytes
+   *   The number of bytes.
+   *
+   * @return int
+   *   2000 or 20% of the bytes, if that is lower.
+   */
+  public function calculateAllowedByteTolerance(int $bytes): int {
+    return (int) min($bytes * .2, 2000);
   }
 
   /**
@@ -730,6 +748,157 @@ trait PerformanceTestTrait {
    */
   protected static function normalizeQuery(string $query_string, string $database_prefix): string {
     return str_replace([$database_prefix, "\r\n", "\r", "\n"], ['', ' ', ' ', ' '], $query_string);
+  }
+
+  /**
+   * Asserts queries against the stored expectations.
+   *
+   * Expected queries are stored in the folder named TestClassNameAssertions
+   * in the same directory.
+   *
+   * @param string $name
+   *   A identifier for the expected queries. Must be unique for the given test.
+   * @param array $queries
+   *   List of executed queries.
+   */
+  protected function assertQueriesByName(string $name, array $queries): void {
+
+    $filename = $this->getExpectationsFilename($name, 'sql');
+
+    $content = file_exists($filename) ? trim(file_get_contents($filename)) : '';
+
+    if (empty($content) || $this->shouldUpdate()) {
+      file_put_contents($filename, implode("\n", $queries) . "\n");
+    }
+    else {
+      $this->assertEquals(explode("\n", $content), $queries);
+    }
+  }
+
+  /**
+   * Asserts metrics against the stored expectations.
+   *
+   * Expected queries are stored in the folder named TestClassNameAssertions
+   * in the same directory.
+   *
+   * @param string $name
+   *   A identifier for the expected queries. Must be unique for the given test.
+   * @param \Drupal\Tests\PerformanceData $performance_data
+   *   An instance of the performance data value object.
+   * @param array $metrics
+   *   Customize the number of default metrics to assert in case no data is
+   *   stored yet.
+   */
+  protected function assertMetricsByName(string $name, PerformanceData $performance_data, array $metrics = []): void {
+
+    $filename = $this->getExpectationsFilename($name, 'yml');
+
+    $content = file_exists($filename) ? file_get_contents($filename) : '';
+
+    if (!empty($content)) {
+      $expected = Yaml::decode($content);
+    }
+    else {
+      // No existing data found. Use a default list of metrics to update if no
+      // custom list is provided.
+      $expected = array_flip($metrics) ?: [
+        'QueryCount' => 0,
+        'CacheGetCount' => 0,
+        'CacheGetCountByBin' => [],
+        'CacheSetCount' => 0,
+        'CacheDeleteCount' => 0,
+        'CacheTagInvalidationCount' => 0,
+        'CacheTagLookupQueryCount' => 0,
+        'CacheTagGroupedLookups' => [],
+        'ScriptCount' => 0,
+        'ScriptBytes' => 0,
+        'StylesheetCount' => 0,
+        'StylesheetBytes' => 0,
+      ];
+    }
+
+    if (empty($content) || $this->shouldUpdate()) {
+      foreach ($expected as $name => $metric) {
+        $new_metrics = $performance_data->{"get$name"}();
+        if (str_ends_with($name, 'Bytes')) {
+          // Update byte metrics only if they differ from the current
+          // value by more than the allowed tolerance.
+          $tolerance = $this->calculateAllowedByteTolerance($metric);
+          if (abs($metric - $new_metrics) > $tolerance) {
+            $expected[$name] = $new_metrics;
+          }
+        }
+        else {
+          $expected[$name] = $new_metrics;
+        }
+      }
+      file_put_contents($filename, Yaml::encode($expected));
+    }
+    else {
+      $this->assertMetrics($expected, $performance_data);
+    }
+  }
+
+  /**
+   * Whether the test should run in update mode.
+   *
+   * @return bool
+   *   Whether the test should update expectations.
+   */
+  protected function shouldUpdate(): bool {
+    return (bool) getenv('PERF_TEST_UPDATE');
+  }
+
+  /**
+   * Returns the filename for a given performance test assertions file.
+   *
+   * @param string $name
+   *   The base name of the file.
+   * @param string $extension
+   *   The file extension.
+   *
+   * @return string
+   *   The full path to the file.
+   */
+  protected function getExpectationsFilename(string $name, string $extension): string {
+    // Find the location of the test class and use it to calculate the directory
+    // for the assertions. __DIR__ points to the location of
+    // the trait.
+    $dir = str_replace('.php', 'Assertions', $this->classLoader->findFile(static::class));
+
+    if (!is_dir($dir)) {
+      \Drupal::service(FileSystemInterface::class)->prepareDirectory($dir, FileSystemInterface::CREATE_DIRECTORY);
+    }
+
+    return $dir . '/' . $name . '.' . $extension;
+  }
+
+  /**
+   * Returns the number of bytes of the content.
+   *
+   * @param string $url
+   *   The URL to get the number bytes from.
+   * @param bool $strip_base_path
+   *   (optional) Strip the basepath from the contents of the file so that tests
+   *   running in a subdirectory get the same results. Defaults to FALSE.
+   *
+   * @return int
+   *   The number of bytes of the content.
+   */
+  private function getBytesSize(string $url, bool $strip_base_path = FALSE): int {
+    if (array_any(
+      $this->excludedAssetsPathRegexps,
+      fn(string $pattern): bool => preg_match($pattern, $url) === 1,
+    )) {
+      return 0;
+    }
+
+    $content = file_get_contents($url);
+    if ($strip_base_path) {
+      $content = str_replace($GLOBALS['base_path'], '/', $content);
+    }
+
+    return strlen($content);
   }
 
 }

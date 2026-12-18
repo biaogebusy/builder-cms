@@ -6,7 +6,6 @@ namespace Drupal\Tests\default_admin\Functional;
 
 use Drupal\Tests\BrowserTestBase;
 use PHPUnit\Framework\Attributes\Group;
-use PHPUnit\Framework\Attributes\IgnoreDeprecations;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
 
 /**
@@ -14,7 +13,6 @@ use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
  */
 #[Group('default_admin')]
 #[RunTestsInSeparateProcesses]
-#[IgnoreDeprecations]
 class AdminNodeTest extends BrowserTestBase {
 
   /**

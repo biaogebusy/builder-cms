@@ -336,7 +336,7 @@ class Query extends QueryBase implements QueryInterface {
     $this->sqlFields = [];
     $this->sqlGroupBy = [];
     $this->condition->setQuery($this);
-    if (isset($this->conditionAggregate) && \method_exists($this->conditionAggregate, 'setQuery')) {
+    if (isset($this->conditionAggregate)) {
       $this->conditionAggregate->setQuery($this);
     }
   }

@@ -10,12 +10,12 @@ use Drupal\Core\Database\Query\Condition;
 use Drupal\Core\Database\Query\PlaceholderInterface;
 use Drupal\Tests\Core\Database\Stub\StubCondition;
 use Drupal\Tests\Core\Database\Stub\StubConnection;
-use Drupal\Tests\Core\Database\Stub\StubPDO;
 use Drupal\Tests\UnitTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
-use Prophecy\Argument;
+
+// cSpell:ignore ilike
 
 /**
  * Tests Drupal\Core\Database\Query\Condition.
@@ -45,13 +45,12 @@ class ConditionTest extends UnitTestCase {
    */
   #[DataProvider('providerSimpleCondition')]
   public function testSimpleCondition($expected, $field_name): void {
-    $connection = $this->prophesize(Connection::class);
-    $connection->escapeField($field_name)->will(function ($args) {
-      return preg_replace('/[^A-Za-z0-9_.]+/', '', $args[0]);
+    $connection = $this->createStub(Connection::class);
+    $connection->method('escapeField')->willReturnCallback(function (string $field): string|array|null {
+      return preg_replace('/[^A-Za-z0-9_.]+/', '', $field);
     });
-    $connection->mapConditionOperator('=')->willReturn(['operator' => '=']);
-    $connection->condition('AND')->willReturn(new Condition('AND'));
-    $connection = $connection->reveal();
+    $connection->method('mapConditionOperator')->willReturn(['operator' => '=']);
+    $connection->method('condition')->willReturn(new Condition('AND'));
 
     $query_placeholder = $this->prophesize(PlaceholderInterface::class);
 
@@ -86,13 +85,12 @@ class ConditionTest extends UnitTestCase {
    */
   #[DataProvider('dataProviderTestCompileWithKnownOperators')]
   public function testCompileWithKnownOperators($expected, $field, $value, $operator, $expected_arguments = NULL): void {
-    $connection = $this->prophesize(Connection::class);
-    $connection->escapeField(Argument::any())->will(function ($args) {
-      return preg_replace('/[^A-Za-z0-9_.]+/', '', $args[0]);
+    $connection = $this->createStub(Connection::class);
+    $connection->method('escapeField')->willReturnCallback(function (string $field): string|array|null {
+      return preg_replace('/[^A-Za-z0-9_.]+/', '', $field);
     });
-    $connection->mapConditionOperator(Argument::any())->willReturn(NULL);
-    $connection->condition('AND')->willReturn(new Condition('AND'));
-    $connection = $connection->reveal();
+    $connection->method('mapConditionOperator')->willReturn(NULL);
+    $connection->method('condition')->willReturn(new Condition('AND'));
 
     $query_placeholder = $this->prophesize(PlaceholderInterface::class);
 
@@ -131,6 +129,7 @@ class ConditionTest extends UnitTestCase {
     $data[] = ['name > :db_condition_placeholder_0', 'name', 'value', '>'];
     $data[] = ['name <= :db_condition_placeholder_0', 'name', 'value', '<='];
     $data[] = ['name < :db_condition_placeholder_0', 'name', 'value', '<'];
+    // @todo Fix the following in https://www.drupal.org/i/3641423
     // $data[] = ['GREATEST (1, 2, 3)', '', [1, 2, 3], 'GREATEST'];
     $data[] = [
       'name IN (:db_condition_placeholder_0, :db_condition_placeholder_1, :db_condition_placeholder_2)',
@@ -144,10 +143,12 @@ class ConditionTest extends UnitTestCase {
       ['1', '2', '3'],
       'NOT IN',
     ];
+    // @todo Fix the following in https://www.drupal.org/i/3641423
     // $data[] = ['INTERVAL (1, 2, 3)', '', [1, 2, 3], 'INTERVAL'];
     $data[] = ['name IS NULL', 'name', NULL, 'IS NULL'];
     $data[] = ['name IS NOT NULL', 'name', NULL, 'IS NOT NULL'];
     $data[] = ['name IS :db_condition_placeholder_0', 'name', 'TRUE', 'IS'];
+    // @todo Fix the following in https://www.drupal.org/i/3641423
     // $data[] = ['LEAST (1, 2, 3)', '', [1, 2, 3], 'LEAST'];
     $data[] = [
       "name LIKE :db_condition_placeholder_0 ESCAPE '\\\\'",
@@ -177,6 +178,7 @@ class ConditionTest extends UnitTestCase {
       'NOT BETWEEN',
       [':db_condition_placeholder_0' => 1, ':db_condition_placeholder_1' => 2],
     ];
+    // @todo Fix the following in https://www.drupal.org/i/3641423
     // $data[] = ['STRCMP (name, :db_condition_placeholder_0)', '', ['test-string'], 'STRCMP', [':db_condition_placeholder_0' => 'test-string']];
     // $data[] = ['EXISTS', '', NULL, 'EXISTS'];
     // $data[] = ['name NOT EXISTS', 'name', NULL, 'NOT EXISTS'];
@@ -185,17 +187,46 @@ class ConditionTest extends UnitTestCase {
   }
 
   /**
+   * Tests compile with an operator that appends a suffix to the field.
+   *
+   * @legacy-covers ::compile
+   */
+  public function testCompileWithFieldSuffixOperator(): void {
+    $connection = $this->createStub(Connection::class);
+    $connection->method('escapeField')->willReturnCallback(function (string $field): string|array|null {
+      return preg_replace('/[^A-Za-z0-9_.]+/', '', $field);
+    });
+    $connection->method('mapConditionOperator')->willReturn(['operator' => 'ILIKE', 'field_suffix' => '::text']);
+    $connection->method('condition')->willReturn(new Condition('AND'));
+
+    $query_placeholder = $this->prophesize(PlaceholderInterface::class);
+
+    $counter = 0;
+    $query_placeholder->nextPlaceholder()->will(function () use (&$counter): int {
+      return $counter++;
+    });
+    $query_placeholder->uniqueIdentifier()->willReturn(4);
+    $query_placeholder = $query_placeholder->reveal();
+
+    $condition = $connection->condition('AND');
+    $condition->condition('name', '%value%', 'LIKE');
+    $condition->compile($connection, $query_placeholder);
+
+    $this->assertEquals('name::text ILIKE :db_condition_placeholder_0', $condition->__toString());
+    $this->assertEquals([':db_condition_placeholder_0' => '%value%'], $condition->arguments());
+  }
+
+  /**
    * Tests compile with sql injection for operator.
    */
   #[DataProvider('providerTestCompileWithSqlInjectionForOperator')]
   public function testCompileWithSqlInjectionForOperator($operator): void {
-    $connection = $this->prophesize(Connection::class);
-    $connection->escapeField(Argument::any())->will(function ($args) {
-      return preg_replace('/[^A-Za-z0-9_.]+/', '', $args[0]);
+    $connection = $this->createStub(Connection::class);
+    $connection->method('escapeField')->willReturnCallback(function (string $field): string|array|null {
+      return preg_replace('/[^A-Za-z0-9_.]+/', '', $field);
     });
-    $connection->mapConditionOperator(Argument::any())->willReturn(NULL);
-    $connection->condition('AND')->willReturn(new Condition('AND'));
-    $connection = $connection->reveal();
+    $connection->method('mapConditionOperator')->willReturn(NULL);
+    $connection->method('condition')->willReturn(new Condition('AND'));
 
     $query_placeholder = $this->prophesize(PlaceholderInterface::class);
 
@@ -209,7 +240,7 @@ class ConditionTest extends UnitTestCase {
     $condition = $connection->condition('AND');
     $condition->condition('name', 'value', $operator);
     $this->expectException(InvalidQueryException::class);
-    $this->expectExceptionMessage('Invalid characters in query operator:');
+    $this->expectExceptionMessageIsOrContains('Invalid characters in query operator:');
     $condition->compile($connection, $query_placeholder);
   }
 
@@ -230,7 +261,7 @@ class ConditionTest extends UnitTestCase {
    * Tests that the core Condition can be overridden.
    */
   public function testContribCondition(): void {
-    $connection = new StubConnection($this->createMock(StubPDO::class), [
+    $connection = new StubConnection($this->createStub(\PDO::class), [
       'namespace' => 'Drupal\mock\Driver\Database\mock',
       'prefix' => '',
     ]);

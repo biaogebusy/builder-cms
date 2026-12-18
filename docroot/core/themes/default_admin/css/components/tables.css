@@ -162,7 +162,6 @@ table th {
 }
 
 /* The actual sort link. */
-
 .sortable-heading {
   padding: var(--admin-space-xs) var(--admin-space-m);
 
@@ -314,11 +313,18 @@ td {
  * Target every .form-element input that parent is a form-item of a table cell.
  * This ignores the filter format select of the textarea editor.
  */
-
 td {
   & > .form-item {
     display: flex;
     align-items: center;
+  }
+
+  /**
+   * Compound form items (e.g. text fields with a text format selector) wrap
+   * their own nested form items, which must stack instead of sharing a row.
+   */
+  & > .form-item:has(> .form-item) {
+    display: block;
   }
 
   & > .form-item > .form-item__prefix {
@@ -347,14 +353,25 @@ td {
   }
 }
 
-/* Win over table-file-multiple-widget. */
+/**
+ * Multi-value link fields.
+ *
+ * Table-cell form items do not wrap, so the URI description is squeezed
+ * onto the URL field's row. Allow wrapping on this widget only.
+ */
+.field--type-link .field-multiple-table {
+  td > .form-item,
+  td > .ajax-new-content > .form-item {
+    flex-wrap: wrap;
+  }
+}
 
+/* Win over table-file-multiple-widget. */
 th.is-disabled.is-disabled {
   color: var(--admin-color-text-disabled);
 }
 
 /* Force browsers to calculate the width of a 'select all' <th> element. */
-
 th.select-all {
   width: 1px;
 }
@@ -362,7 +379,6 @@ th.select-all {
 /**
  * Captions.
  */
-
 .caption {
   margin-block-end: 1.25rem;
   /* 20px */
@@ -387,7 +403,6 @@ tfoot {
 /**
  * Responsive table cells.
  */
-
 th.priority-low,
 th.priority-medium,
 td.priority-low,

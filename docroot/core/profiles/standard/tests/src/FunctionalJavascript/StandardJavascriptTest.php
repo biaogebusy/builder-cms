@@ -38,9 +38,9 @@ class StandardJavascriptTest extends WebDriverTestBase {
       ->setPublished();
     $node->save();
 
-    // Front page: Five placeholders.
+    // Front page: Zero placeholders.
     $this->drupalGet('');
-    $this->assertBigPipePlaceholderReplacementCount(5);
+    $this->assertBigPipePlaceholderReplacementCount(0);
 
     // Front page with warm render caches: Zero placeholders.
     $this->drupalGet('');
@@ -48,7 +48,7 @@ class StandardJavascriptTest extends WebDriverTestBase {
 
     // Node page: Four placeholders.
     $this->drupalGet($node->toUrl());
-    $this->assertBigPipePlaceholderReplacementCount(4);
+    $this->assertBigPipePlaceholderReplacementCount(2);
 
     // Node page second request: Zero placeholders.
     $this->drupalGet($node->toUrl());
