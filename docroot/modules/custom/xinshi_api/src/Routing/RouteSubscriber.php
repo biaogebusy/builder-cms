@@ -22,6 +22,10 @@ class RouteSubscriber extends RouteSubscriberBase {
 
     // Add oauth2 authentication provider to all REST resource routes.
     foreach ($collection->all() as $name => $route) {
+      // JSON:API otherwise exposes label-only users after profile access fails.
+      if ($route->getDefault('resource_type') === 'user--user' && in_array('GET', $route->getMethods(), TRUE)) {
+        $route->setRequirement('_user_is_logged_in', 'TRUE');
+      }
       if (strpos($name, 'rest.') === 0) {
         $auth = $route->getOption('_auth') ?: [];
         if (!in_array('oauth2', $auth)) {
