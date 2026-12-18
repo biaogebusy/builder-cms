@@ -195,15 +195,15 @@ class LinuxDoSDK {
       ]);
       $data = json_decode((string) $response->getBody(), TRUE);
       if (!is_array($data) || empty($data['access_token'])) {
-        $this->logger->error('linux.do token response missing access_token: @resp', [
-          '@resp' => (string) $response->getBody(),
+        $this->logger->error('linux.do token response missing access_token (HTTP @status).', [
+          '@status' => $response->getStatusCode(),
         ]);
         return NULL;
       }
       return $data;
     }
     catch (GuzzleException $e) {
-      $this->logger->error('linux.do token exchange failed: @msg', ['@msg' => $e->getMessage()]);
+      $this->logger->error('linux.do token exchange failed (@type).', ['@type' => $e::class]);
       return NULL;
     }
   }
@@ -226,15 +226,15 @@ class LinuxDoSDK {
       ]);
       $data = json_decode((string) $response->getBody(), TRUE);
       if (!is_array($data) || empty($data['id']) || empty($data['email'])) {
-        $this->logger->error('linux.do profile missing id/email: @resp', [
-          '@resp' => (string) $response->getBody(),
+        $this->logger->error('linux.do profile missing id/email (HTTP @status).', [
+          '@status' => $response->getStatusCode(),
         ]);
         return NULL;
       }
       return $data;
     }
     catch (GuzzleException $e) {
-      $this->logger->error('linux.do profile fetch failed: @msg', ['@msg' => $e->getMessage()]);
+      $this->logger->error('linux.do profile fetch failed (@type).', ['@type' => $e::class]);
       return NULL;
     }
   }
