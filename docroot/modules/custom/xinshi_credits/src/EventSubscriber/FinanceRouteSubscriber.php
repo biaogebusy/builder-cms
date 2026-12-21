@@ -15,6 +15,7 @@ final class FinanceRouteSubscriber extends RouteSubscriberBase {
   protected function alterRoutes(RouteCollection $collection) {
     if (!$this->finance['chat_billing']) $collection->remove('xinshi_ai_billing.quote');
     foreach ($collection as $name => $route) {
+      if ($name === 'xinshi_ai_billing.support_capabilities') continue;
       foreach (['credits' => 'xinshi_credits.', 'rewards' => 'xinshi_rewards.', 'billing' => 'xinshi_ai_billing.'] as $feature => $prefix) {
         if (!$this->assembly[$feature] && str_starts_with($name, $prefix)) $collection->remove($name);
       }

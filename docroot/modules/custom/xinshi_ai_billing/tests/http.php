@@ -142,6 +142,26 @@ try {
   $final = billingHttp('POST', $executorPath, $terminal, signedBilling($executorPath, $terminal));
   check($final['status'] === 200 && $final['data']['released_atoms'] === '2400'
     && count($final['data']['authorizations']) === 2, 'HTTP cancellation releases both confirmed authorizations');
+  $capabilities = '/api/v3/credits/ai/support/capabilities';
+  check(billingHttp('GET', $capabilities, '', ['Authorization: Bearer ' . billingToken($uid, 'ai_credit_user')])['status'] === 403,
+    'Ordinary credit scope cannot read the operations queue');
+  $operators = \Drupal::entityTypeManager()->getStorage('user')->loadByProperties(['name' => 'support_operator']);
+  $operator = reset($operators);
+  Oauth2Scope::create(['name' => 'support_operator', 'granularity_id' => 'role',
+    'granularity_configuration' => ['role' => 'support_operator'],
+    'grant_types' => ['authorization_code' => ['status' => TRUE]]])->save();
+  $supportHeaders = ['Content-Type: application/json', 'Idempotency-Key: support-http',
+    'Authorization: Bearer ' . billingToken((string) $operator->id(), 'support_operator')];
+  $cap = billingHttp('GET', $capabilities, '', $supportHeaders);
+  check($cap['status'] === 200 && $cap['data']['review'] === TRUE, 'Scoped operator can read and review compensation');
+  $manual = billingHttp('POST', '/api/v3/credits/ai/support/compensations',
+    json_encode(['operation_id' => 'billing-op']), $supportHeaders);
+  check($manual['status'] === 200 && $manual['data']['amount_atoms'] === '150', 'Operator HTTP reuses the original compensation receipt');
+  $path = '/api/v3/credits/ai/executor/compensate';
+  $body = json_encode(['operation_id' => 'no-dispatch', 'reason' => 'research_output_unverified']);
+  check(billingHttp('POST', $path, $body, ['Content-Type: application/json'])['status'] === 403, 'Unsigned compensation is denied');
+  $none = billingHttp('POST', $path, $body, signedBilling($path, $body));
+  check($none['status'] === 200 && $none['data']['status'] === 'no_charge', 'Signed no-result execution has no invented charge');
 }
 finally { proc_terminate($server); proc_close($server); }
 echo 'AI billing HTTP checks: ' . $checks . PHP_EOL;

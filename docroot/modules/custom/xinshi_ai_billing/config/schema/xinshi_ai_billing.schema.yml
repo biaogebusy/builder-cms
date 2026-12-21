@@ -2,6 +2,9 @@ xinshi_ai_billing.settings:
   type: config_object
   label: 'AI credit billing'
   mapping:
+    compensation_pool_id:
+      type: string
+      label: 'Published compensation pool'
     enabled:
       type: boolean
       label: 'Admit new quotes and authorizations'

@@ -4,3 +4,8 @@ use ai credits:
 administer ai credit prices:
   title: 'Publish AI credit sales profiles'
   restrict access: true
+
+review ai task compensation:
+  title: 'Review AI task compensation'
+  description: 'Approve compensation from a closed task charge within the published compensation budget.'
+  restrict access: true

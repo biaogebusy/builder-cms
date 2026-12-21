@@ -102,6 +102,10 @@ foreach ([['xinshi_ai_usage', 'xinshi_ai'], $modules] as $installed) {
     'xinshi_ai_billing.images', 'xinshi_ai_billing.reports'] as $service) check(!$container->has($service), 'No disabled service: ' . $service);
   check($container->has('xinshi_ai_usage.report') && $container->has('xinshi_ai_usage.site_report'), 'Personal and site usage reports remain assembled');
   check($container->getDefinition('xinshi_ai_usage.report')->getArgument(2) === NULL, 'Usage reports have no disabled charge adapter');
+  if (in_array('xinshi_ai_billing', $installed, TRUE)) {
+    check($routes->get('xinshi_ai_billing.support_capabilities') !== NULL,
+      'Support capability reads remain available without charging or settlement services');
+  }
   foreach (['/api/v3/credits/me/account', '/api/v3/credits/ai/quotes', '/api/v3/image-jobs/quote'] as $path) {
     try { (new UrlMatcher($routes, new RequestContext($path)))->match($path); throw new RuntimeException('Disabled route matched'); }
     catch (\Symfony\Component\Routing\Exception\ResourceNotFoundException) { check(TRUE, 'No disabled route: ' . $path); }

@@ -3,7 +3,7 @@
 set -eu
 : "${CREDITS_TEST_IMAGE:?Set a local PHP 8.3+ image with Drupal extensions and pdo_sqlite}"
 credits_root=$(CDPATH= cd -- "$(dirname -- "$0")/../../../../.." && pwd)
-credits_container=$(docker create --network none --entrypoint sh "$CREDITS_TEST_IMAGE" -c 'sleep 3600')
+credits_container=$(docker create --network none --user 0 --entrypoint sh "$CREDITS_TEST_IMAGE" -c 'sleep 3600')
 credits_database=''
 credits_mysql=0
 credits_cleanup() {
@@ -40,12 +40,20 @@ cd "$credits_root"
 tar -cf - vendor composer.json composer.lock docroot/autoload.php docroot/index.php docroot/core \
   docroot/modules/custom/xinshi_ai_runtime docroot/modules/custom/xinshi_credits docroot/modules/custom/xinshi_rewards \
   docroot/modules/custom/xinshi_ai_usage docroot/modules/custom/xinshi_ai_billing \
-  docroot/modules/custom/xinshi_ai/src docroot/modules/custom/xinshi_ai/xinshi_ai.install docroot/modules/contrib/simple_oauth \
+  docroot/modules/custom/xinshi_ai docroot/modules/contrib/simple_oauth \
   docroot/modules/contrib/consumers | docker cp - "$credits_container":/app
 docker exec "$credits_container" sh -c 'find /app/docroot/modules/custom/xinshi_credits \( -name "*.php" -o -name "*.module" -o -name "*.install" \) -exec php -l {} \;'
 docker exec -e XINSHI_CREDITS_ISOLATED_TEST=1 -e CREDITS_TEST_MYSQL="$credits_mysql" \
   -e CREDITS_TEST_FINANCE_ONLY="${CREDITS_TEST_FINANCE_ONLY:-0}" "$credits_container" php -d extension=pdo_sqlite -d extension=pdo_mysql \
   /app/docroot/modules/custom/xinshi_credits/tests/integration.php
+if [ "${CREDITS_TEST_AI_SUPPORT_ONLY:-0}" = 1 ]; then
+  docker exec "$credits_container" sh /app/docroot/modules/custom/xinshi_credits/tests/run-finance-isolated.sh
+  for credits_check in xinshi_credits/tests/http.php xinshi_ai_billing/tests/integration.php xinshi_ai_billing/tests/http.php; do
+    docker exec -e XINSHI_CREDITS_ISOLATED_TEST=1 "$credits_container" php -d extension=pdo_sqlite -d extension=pdo_mysql \
+      "/app/docroot/modules/custom/$credits_check"
+  done
+  exit 0
+fi
 if [ "${CREDITS_TEST_FINANCE_ONLY:-0}" = 1 ]; then
   docker exec -e XINSHI_CREDITS_ISOLATED_TEST=1 "$credits_container" php -d extension=pdo_sqlite -d extension=pdo_mysql \
     /app/docroot/modules/custom/xinshi_credits/tests/finance-runtime.php

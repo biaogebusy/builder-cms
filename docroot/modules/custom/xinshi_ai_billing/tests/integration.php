@@ -146,6 +146,7 @@ check($report->summarize('another-site', ['billing-op'], $uid)['status'] === 'no
 $settings->set('enabled', TRUE)->save();
 $billing = fixtureBilling();
 require __DIR__ . '/continuation.php';
+require __DIR__ . '/compensation.php';
 echo 'AI billing checks: ' . $checks . PHP_EOL;
 // The fixture kernel does not dump containers; discard the earlier HTTP definition.
 \Drupal::service('kernel')->invalidateContainer();

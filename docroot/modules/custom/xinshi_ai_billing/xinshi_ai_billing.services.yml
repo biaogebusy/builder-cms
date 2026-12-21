@@ -1,4 +1,7 @@
 services:
+  xinshi_ai_billing.compensation:
+    class: Drupal\xinshi_ai_billing\AiCompensation
+    arguments: ['@xinshi_ai_billing.billing', '@xinshi_credits.ledger', '@database', '@xinshi_credits.context', '@config.factory', '@datetime.time', '@current_user']
   xinshi_ai_billing.images:
     class: Drupal\xinshi_ai_billing\ImageBilling
     arguments: ['@xinshi_ai_billing.billing', '@xinshi_ai_billing.profiles', '@database', '@config.factory', '@xinshi_credits.context', '@entity_type.manager', '@xinshi_ai_usage.local_producer', '@datetime.time', '%xinshi_site_finance%', '@?xinshi_ai.prompt_rewrite', '@?xinshi_ai.image_job_runs']

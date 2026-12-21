@@ -81,3 +81,40 @@ xinshi_ai_billing.trial:
   options:
     _auth: ['cookie']
     no_cache: TRUE
+
+xinshi_ai_billing.support_capabilities:
+  path: '/api/v3/credits/ai/support/capabilities'
+  defaults:
+    _controller: '\Drupal\xinshi_ai_billing\Controller\SupportCapabilitiesController::get'
+    _format: json
+  requirements:
+    _user_is_logged_in: 'TRUE'
+    _permission: 'view user credits'
+  methods: [GET]
+  options:
+    _auth: ['oauth2', 'cookie']
+    no_cache: TRUE
+xinshi_ai_billing.compensate:
+  path: '/api/v3/credits/ai/executor/compensate'
+  defaults:
+    _controller: '\Drupal\xinshi_ai_billing\Controller\BillingController::compensate'
+    _format: json
+  requirements:
+    _access: 'TRUE'
+  methods: [POST]
+  options:
+    _auth: []
+    no_cache: TRUE
+xinshi_ai_billing.review_compensation:
+  path: '/api/v3/credits/ai/support/compensations'
+  defaults:
+    _controller: '\Drupal\xinshi_ai_billing\Controller\BillingController::reviewCompensation'
+    _format: json
+  requirements:
+    _user_is_logged_in: 'TRUE'
+    _permission: 'view user credits,review ai task compensation'
+    _csrf_request_header_token: 'TRUE'
+  methods: [POST]
+  options:
+    _auth: ['oauth2', 'cookie']
+    no_cache: TRUE

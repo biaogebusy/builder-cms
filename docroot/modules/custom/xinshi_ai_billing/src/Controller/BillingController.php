@@ -7,7 +7,7 @@ namespace Drupal\xinshi_ai_billing\Controller;
 use Drupal\Core\DependencyInjection\ContainerInjectionInterface;
 use Drupal\Core\Flood\FloodInterface;
 use Drupal\Core\Session\AccountProxyInterface;
-use Drupal\xinshi_ai_billing\{AiBilling, BillingProfiles};
+use Drupal\xinshi_ai_billing\{AiBilling, AiCompensation, BillingProfiles};
 use Drupal\xinshi_ai_usage\Service\{ProducerIdentity, ServiceAuthException};
 use Drupal\xinshi_credits\{CreditException, CreditValue, CreditWriteRequest};
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -23,13 +23,14 @@ final class BillingController implements ContainerInjectionInterface {
     private readonly ProducerIdentity $producers,
     private readonly FloodInterface $flood,
     private readonly AccountProxyInterface $user,
+    private readonly AiCompensation $compensation,
   ) {}
 
   /** {@inheritdoc} */
   public static function create(ContainerInterface $container): static {
     return new static($container->get('xinshi_ai_billing.billing'), $container->get('xinshi_ai_billing.profiles'),
       $container->get('xinshi_credits.write_request'), $container->get('xinshi_ai_usage.producer_identity'),
-      $container->get('flood'), $container->get('current_user'));
+      $container->get('flood'), $container->get('current_user'), $container->get('xinshi_ai_billing.compensation'));
   }
 
   /** Read-only pricing is private; quote persistence has a bounded admission rate. */
@@ -74,6 +75,18 @@ final class BillingController implements ContainerInjectionInterface {
   public function finalize(Request $request): JsonResponse {
     [$producer, $body] = $this->signed($request);
     return new JsonResponse($this->billing->finalize($producer, $body));
+  }
+
+  /** Signed requests may compensate only the confirmed no-result failure class. */
+  public function compensate(Request $request): JsonResponse {
+    [$producer, $body] = $this->signed($request);
+    return new JsonResponse($this->compensation->issue($body, $producer));
+  }
+
+  /** An operator approves a task reference; the CMS derives the amount. */
+  public function reviewCompensation(Request $request): JsonResponse {
+    [$body] = $this->writes->parse($request);
+    return new JsonResponse($this->compensation->issue($body));
   }
 
   private function signed(Request $request): array {

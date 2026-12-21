@@ -268,6 +268,33 @@ final class AiBilling {
     return $this->summary($operation);
   }
 
+  /** Derive compensation from closed source receipts, never from a requested amount. */
+  public function compensationBasis(string $operation, ?array $producer = NULL): array {
+    $operation = CreditValue::id($operation);
+    $auth = $this->authorization($operation);
+    if ($this->root($operation) !== $operation) throw new CreditException('invalid_compensation');
+    if ($producer !== NULL) $this->producer($producer, $auth);
+    elseif (!$this->currentUser->hasPermission('view user credits')
+      || !$this->currentUser->hasPermission('review ai task compensation')) throw new CreditException('permission_denied', 403);
+    foreach ($this->operations($operation) as $related) {
+      $part = $this->authorization($related);
+      if ($part['state'] !== 'closed' || $part['terminal_journal_id'] === '') {
+        throw new CreditException('compensation_evidence_pending', 409);
+      }
+      $final = json_decode($part['final_json'], TRUE, 32, JSON_THROW_ON_ERROR);
+      if ($producer !== NULL && ($final['delivery'] ?? NULL) !== 'none') {
+        throw new CreditException('compensation_requires_review', 409);
+      }
+    }
+    $summary = $this->summary($operation);
+    if (!in_array($summary['status'], ['settled', 'released'], TRUE) || $summary['charged_atoms'] === NULL) {
+      throw new CreditException('compensation_evidence_pending', 409);
+    }
+    $profile = $this->profiles->load($this->quoteRow($auth['quote_id'])['version']);
+    return ['user_id' => $auth['user_id'], 'amount_atoms' => $summary['charged_atoms'],
+      'scope' => [$profile['category']]];
+  }
+
   private function facts(array $auth, array $profile, array $final, array $revisions, bool $lock = FALSE): array {
     $root = $this->root($auth['operation_id']);
     $query = $this->database->select('ai_provider_attempt', 'a')->fields('a')
