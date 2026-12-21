@@ -10,6 +10,7 @@ use Drupal\Core\Datetime\DrupalDateTime;
 use Drupal\Core\Field\FieldDefinitionInterface;
 use Drupal\Core\Field\FieldItemBase;
 use Drupal\Core\Field\FieldStorageDefinitionInterface;
+use Drupal\Core\TypedData\DataDefinition;
 use Drupal\Core\TypedData\Plugin\DataType\DateTimeIso8601;
 use Drupal\Core\TypedData\Plugin\DataType\IntegerData;
 use Drupal\Core\TypedData\Type\DateTimeInterface;
@@ -223,7 +224,7 @@ class DateTimeIso8601NormalizerTest extends UnitTestCase {
    */
   public function testDenormalizeDateOnlyException(): void {
     $this->expectException(UnexpectedValueException::class);
-    $this->expectExceptionMessage('The specified date "2016/11/06" is not in an accepted format: "Y-m-d" (date-only).');
+    $this->expectExceptionMessageIs('The specified date "2016/11/06" is not in an accepted format: "Y-m-d" (date-only).');
 
     $normalized = '2016/11/06';
 
@@ -237,7 +238,7 @@ class DateTimeIso8601NormalizerTest extends UnitTestCase {
    */
   public function testDenormalizeDateAndTimeException(): void {
     $this->expectException(UnexpectedValueException::class);
-    $this->expectExceptionMessage('The specified date "on a rainy day" is not in an accepted format: "Y-m-d\TH:i:sP" (RFC 3339), "Y-m-d\TH:i:sO" (ISO 8601).');
+    $this->expectExceptionMessageIs('The specified date "on a rainy day" is not in an accepted format: "Y-m-d\TH:i:sP" (RFC 3339), "Y-m-d\TH:i:sO" (ISO 8601).');
 
     $normalized = 'on a rainy day';
 
@@ -251,8 +252,29 @@ class DateTimeIso8601NormalizerTest extends UnitTestCase {
    */
   public function testDenormalizeNoTargetInstanceOrFieldDefinitionException(): void {
     $this->expectException(InvalidArgumentException::class);
-    $this->expectExceptionMessage('$context[\'target_instance\'] or $context[\'field_definition\'] must be set to denormalize with the DateTimeIso8601Normalizer');
+    $this->expectExceptionMessageIs('$context[\'target_instance\'] or $context[\'field_definition\'] must be set to denormalize with the DateTimeIso8601Normalizer');
     $this->normalizer->denormalize('', DateTimeIso8601::class, NULL, []);
+  }
+
+  /**
+   * Tests the JSON Schema for optional and required data.
+   */
+  #[DataProvider('providerTestJsonSchemaNullable')]
+  public function testJsonSchemaNullable(bool $required, array $expected): void {
+    $date = new DateTimeIso8601(DataDefinition::createFromDataType('datetime_iso8601')->setRequired($required));
+
+    $this->assertSame($expected, $this->normalizer->normalize($date, 'json_schema'));
+  }
+
+  /**
+   * Data provider for ::testJsonSchemaNullable().
+   */
+  public static function providerTestJsonSchemaNullable(): array {
+    $schema = ['type' => 'string', 'format' => 'date'];
+    return [
+      'optional' => [FALSE, ['oneOf' => [$schema, ['type' => 'null']]]],
+      'required' => [TRUE, $schema],
+    ];
   }
 
   /**
@@ -263,6 +285,8 @@ class DateTimeIso8601NormalizerTest extends UnitTestCase {
       assert(in_array(JsonSchemaTestTrait::class, class_uses($test)));
       $field_item = $test->doProphesize(DateTimeItem::class);
       $data = $test->doProphesize(DateTimeIso8601::class);
+      $data->getDataDefinition()
+        ->willReturn(DataDefinition::createFromDataType('datetime_iso8601')->setRequired(TRUE));
 
       $field_storage_definition = $test->doProphesize(FieldStorageDefinitionInterface::class);
       $field_storage_definition->getSetting('datetime_type')
@@ -283,8 +307,11 @@ class DateTimeIso8601NormalizerTest extends UnitTestCase {
         ->willReturn($drupal_date_time->reveal());
       return $data->reveal();
     };
+    $date = new DateTimeIso8601(DataDefinition::createFromDataType('datetime_iso8601'));
+    $date->setValue(NULL);
     return [
       'ISO 8601 date-only' => [fn (UnitTestCase $test) => $case($test)],
+      'null' => [$date],
     ];
   }
 

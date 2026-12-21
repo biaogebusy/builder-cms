@@ -13,7 +13,7 @@ use Drupal\Core\Database\SupportsTemporaryTablesInterface;
 use Drupal\Core\Database\Transaction\TransactionManagerInterface;
 use Pdo\Pgsql;
 
-// cSpell:ignore ilike nextval
+// cSpell:ignore ilike nextval uncast
 
 /**
  * @addtogroup database
@@ -52,16 +52,25 @@ class Connection extends DatabaseConnection implements SupportsTemporaryTablesIn
    * A map of condition operators to PostgreSQL operators.
    *
    * In PostgreSQL, 'LIKE' is case-sensitive. ILIKE should be used for
-   * case-insensitive statements.
+   * case-insensitive statements. PostgreSQL doesn't automatically cast
+   * fields to the right type for these operators, so the fields are cast
+   * to text.
    *
    * @var string[][]
    */
   protected static $postgresqlConditionOperatorMap = [
-    'LIKE' => ['operator' => 'ILIKE'],
-    'LIKE BINARY' => ['operator' => 'LIKE'],
-    'NOT LIKE' => ['operator' => 'NOT ILIKE'],
-    'REGEXP' => ['operator' => '~*'],
-    'NOT REGEXP' => ['operator' => '!~*'],
+    'LIKE' => ['operator' => 'ILIKE', 'field_suffix' => '::text'],
+    'LIKE BINARY' => ['operator' => 'LIKE', 'field_suffix' => '::text'],
+    'NOT LIKE' => ['operator' => 'NOT ILIKE', 'field_suffix' => '::text'],
+    'REGEXP' => ['operator' => '~*', 'field_suffix' => '::text'],
+    'NOT REGEXP' => ['operator' => '!~*', 'field_suffix' => '::text'],
+    // Identity entries, so that conditions built with PostgreSQL operators
+    // directly also get the field cast. For example, Views' StringFilter
+    // maps 'LIKE' to 'ILIKE' itself before adding the condition.
+    'ILIKE' => ['operator' => 'ILIKE', 'field_suffix' => '::text'],
+    'NOT ILIKE' => ['operator' => 'NOT ILIKE', 'field_suffix' => '::text'],
+    '~*' => ['operator' => '~*', 'field_suffix' => '::text'],
+    '!~*' => ['operator' => '!~*', 'field_suffix' => '::text'],
   ];
 
   /**
@@ -112,9 +121,6 @@ class Connection extends DatabaseConnection implements SupportsTemporaryTablesIn
 
     parent::__construct($connection, $connection_options);
 
-    // Force PostgreSQL to use the UTF-8 character set by default.
-    $this->connection->exec("SET NAMES 'UTF8'");
-
     // Execute PostgreSQL init_commands.
     if (isset($connection_options['init_commands'])) {
       $this->connection->exec(implode('; ', $connection_options['init_commands']));
@@ -144,7 +150,7 @@ class Connection extends DatabaseConnection implements SupportsTemporaryTablesIn
   /**
    * {@inheritdoc}
    */
-  public static function open(array &$connection_options = []) {
+  public static function open(#[\SensitiveParameter] array &$connection_options = []) {
     // Default to TCP connection on port 5432.
     if (empty($connection_options['port'])) {
       $connection_options['port'] = 5432;
@@ -166,7 +172,8 @@ class Connection extends DatabaseConnection implements SupportsTemporaryTablesIn
     }
 
     $connection_options['database'] = (!empty($connection_options['database']) ? $connection_options['database'] : 'template1');
-    $dsn = 'pgsql:host=' . $connection_options['host'] . ' dbname=' . $connection_options['database'] . ' port=' . $connection_options['port'];
+    // Force PostgreSQL to use the UTF-8 character set by default.
+    $dsn = 'pgsql:host=' . $connection_options['host'] . ' dbname=' . $connection_options['database'] . ' port=' . $connection_options['port'] . ' client_encoding=UTF8';
 
     // Allow PDO options to be overridden.
     $connection_options += [
@@ -261,11 +268,21 @@ class Connection extends DatabaseConnection implements SupportsTemporaryTablesIn
    * {@inheritdoc}
    */
   public function prepareStatement(string $query, array $options, bool $allow_row_count = FALSE): StatementInterface {
-    // mapConditionOperator converts some operations (LIKE, REGEXP, etc.) to
-    // PostgreSQL equivalents (ILIKE, ~*, etc.). However PostgreSQL doesn't
-    // automatically cast the fields to the right type for these operators,
-    // so we need to alter the query and add the type-cast.
-    $query = preg_replace('/ ([^ ]+) +(I*LIKE|NOT +I*LIKE|~\*|!~\*) /i', ' ${1}::text ${2} ', $query);
+    // PostgreSQL doesn't automatically cast fields to the right type for the
+    // (I)LIKE and regex operators. Query builder queries get a '::text'
+    // type-cast when their conditions are compiled (see
+    // static::$postgresqlConditionOperatorMap), but queries passed as raw SQL
+    // strings may still contain uncast fields, so add the type-cast here. The
+    // guard skips the rewrite for the many queries that use neither operator.
+    // The optional '::text' in the pattern makes the rewrite idempotent, so
+    // fields that are already cast are not cast again.
+    if (stripos($query, 'LIKE') !== FALSE || str_contains($query, '~*')) {
+      $rewritten = preg_replace('/ ([^ ]+?)(?:::text)? +(I*LIKE|NOT +I*LIKE|~\*|!~\*) /i', ' ${1}::text ${2} ', $query);
+      if ($rewritten !== $query) {
+        @trigger_error('Relying on the PostgreSQL database driver to add a ::text type-cast to fields used with LIKE and regular expression operators in SQL passed as a string is deprecated in drupal:11.5.0 and is removed from drupal:13.0.0. Add the ::text cast to the field explicitly or use the query builder. See https://www.drupal.org/node/3615418', E_USER_DEPRECATED);
+        $query = $rewritten;
+      }
+    }
     return parent::prepareStatement($query, $options, $allow_row_count);
   }
 
@@ -456,6 +473,13 @@ class Connection extends DatabaseConnection implements SupportsTemporaryTablesIn
     catch (\Exception) {
       return FALSE;
     }
+  }
+
+  /**
+   * {@inheritdoc}
+   */
+  public function supportsVirtualGeneratedColumns(): bool {
+    return version_compare($this->version(), '18', '>=');
   }
 
   /**

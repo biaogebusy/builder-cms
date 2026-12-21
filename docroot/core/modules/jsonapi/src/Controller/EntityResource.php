@@ -57,6 +57,7 @@ use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Drupal\Core\Http\Exception\CacheableBadRequestHttpException;
+use Drupal\user\AccountCancellation;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 use Symfony\Component\Serializer\Exception\InvalidArgumentException;
@@ -187,8 +188,24 @@ class EntityResource {
    *   The current user account.
    * @param \Symfony\Component\EventDispatcher\EventDispatcherInterface $event_dispatcher
    *   The event dispatcher.
+   * @param \Drupal\user\AccountCancellation $accountCancellation
+   *   The account cancellation service.
    */
-  public function __construct(EntityTypeManagerInterface $entity_type_manager, EntityFieldManagerInterface $field_manager, ResourceTypeRepositoryInterface $resource_type_repository, RendererInterface $renderer, EntityRepositoryInterface $entity_repository, IncludeResolver $include_resolver, EntityAccessChecker $entity_access_checker, FieldResolver $field_resolver, SerializerInterface $serializer, TimeInterface $time, AccountInterface $user, ?EventDispatcherInterface $event_dispatcher = NULL) {
+  public function __construct(
+    EntityTypeManagerInterface $entity_type_manager,
+    EntityFieldManagerInterface $field_manager,
+    ResourceTypeRepositoryInterface $resource_type_repository,
+    RendererInterface $renderer,
+    EntityRepositoryInterface $entity_repository,
+    IncludeResolver $include_resolver,
+    EntityAccessChecker $entity_access_checker,
+    FieldResolver $field_resolver,
+    SerializerInterface $serializer,
+    TimeInterface $time,
+    AccountInterface $user,
+    ?EventDispatcherInterface $event_dispatcher = NULL,
+    protected ?AccountCancellation $accountCancellation = NULL,
+  ) {
     $this->entityTypeManager = $entity_type_manager;
     $this->fieldManager = $field_manager;
     $this->resourceTypeRepository = $resource_type_repository;
@@ -206,6 +223,11 @@ class EntityResource {
       $event_dispatcher = \Drupal::service('event_dispatcher');
     }
     $this->eventDispatcher = $event_dispatcher;
+    if ($accountCancellation === NULL) {
+      @trigger_error('Calling ' . __METHOD__ . '() without the $accountCancellation argument is deprecated in drupal:11.5.0 and it will be required in drupal:12.0.0. See https://www.drupal.org/node/3620934', E_USER_DEPRECATED);
+      $accountCancellation = \Drupal::service(AccountCancellation::class);
+    }
+    $this->accountCancellation = $accountCancellation;
   }
 
   /**
@@ -392,9 +414,9 @@ class EntityResource {
 
       // Allow other modules to act.
 
-      user_cancel([], $entity->id(), $cancel_method);
-      // Since user_cancel() is not invoked via Form API, batch processing
-      // needs to be invoked manually.
+      $this->accountCancellation->cancel([], $entity->id(), $cancel_method);
+      // Since AccountCancellation::cancel() is not invoked via Form API, batch
+      // processing needs to be invoked manually.
       $batch =& batch_get();
       // Mark this batch as non-progressive to bypass the progress bar and
       // redirect.
@@ -949,23 +971,27 @@ class EntityResource {
     // Ensure that access checking is performed on the query.
     $query->accessCheck(TRUE);
 
-    // Compute and apply an entity query condition from the filter parameter.
-    if (isset($params[Filter::KEY_NAME]) && $filter = $params[Filter::KEY_NAME]) {
-      $query->condition($filter->queryCondition($query));
-      TemporaryQueryGuard::setFieldManager($this->fieldManager);
-      TemporaryQueryGuard::setModuleHandler(\Drupal::moduleHandler());
-      TemporaryQueryGuard::applyAccessControls($filter, $query, $query_cacheability);
-    }
+    // The filter parameter is applied by the access controls below, together
+    // with the access conditions it requires.
+    $filter = $params[Filter::KEY_NAME] ?? NULL;
 
     // Apply any sorts to the entity query.
+    $sort_fields = [];
     if (isset($params[Sort::KEY_NAME]) && $sort = $params[Sort::KEY_NAME]) {
       foreach ($sort->fields() as $field) {
         $path = $this->fieldResolver->resolveInternalEntityQueryPath($resource_type, $field[Sort::PATH_KEY]);
         $direction = $field[Sort::DIRECTION_KEY] ?? 'ASC';
         $langcode = $field[Sort::LANGUAGE_KEY] ?? NULL;
         $query->sort($path, $direction, $langcode);
+        $sort_fields[] = $path;
       }
     }
+
+    // Ensure that filtering does not disclose inaccessible entities. For config
+    // entity types, sorting is also taken into account.
+    TemporaryQueryGuard::setFieldManager($this->fieldManager);
+    TemporaryQueryGuard::setModuleHandler(\Drupal::moduleHandler());
+    TemporaryQueryGuard::applyAccessControls($filter, $query, $query_cacheability, $sort_fields);
 
     // Apply any pagination options to the query.
     if (isset($params[OffsetPage::KEY_NAME])) {
@@ -1091,6 +1117,9 @@ class EntityResource {
       'url.query_args:fields',
       // Make sure that different sets of includes are cached differently.
       'url.query_args:include',
+      // Make sure that responses vary by permissions, whether or not any entity
+      // was left out.
+      'user.permissions',
     ]);
     $response->addCacheableDependency($cacheability);
     return $response;

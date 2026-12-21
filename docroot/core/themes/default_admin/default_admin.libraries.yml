@@ -1,8 +1,5 @@
 global-styling:
   version: VERSION
-  fonts:
-    font/inter.woff2:
-      preload: true
   css:
     base:
       css/_variables/variables-color-primitive.css: {}
@@ -11,15 +8,12 @@ global-styling:
       css/_variables/variables-typography.css: {}
       css/_variables/variables-misc.css: {}
       css/_variables/variables-components.css: {}
-      css/base/font.css: {}
       css/base/icons.css: {}
       css/base/elements.css: {}
       css/base/typography.css: {}
       css/base/print.css: {}
     component:
       css/components/accordion.css: {}
-      # Ensure action-link.css is loaded after button.css.
-      css/components/action-link.css: { weight: 10 }
       css/components/batch.css: {}
       css/components/blocks.css: {}
       css/components/content-header.css: {}
@@ -28,9 +22,13 @@ global-styling:
       css/components/container-inline.module.css: {}
       css/components/breadcrumb.css: {}
       css/components/button.css: {}
+      # Ensure action-link.css is loaded after button.css.
+      css/components/action-link.css: {}
+      css/components/user-login-block.css: {}
       css/components/dropbutton.css: {}
       css/components/details.css: {}
       css/components/divider.css: {}
+      css/components/field.css: {}
       css/components/messages.css: {}
       css/components/entity-meta.css: {}
       css/components/fieldset.css: {}
@@ -55,7 +53,6 @@ global-styling:
       css/components/skip-link.css: {}
       css/components/tables.css: {}
       css/components/table--file-multiple-widget.css: {}
-      css/components/search-admin-settings.css: {}
       css/components/system-themes.css: {}
       css/components/tableselect.css: {}
       css/components/tabs.css: {}
@@ -66,6 +63,7 @@ global-styling:
       css/layout/layout.css: {}
   dependencies:
     - system/admin
+    - core/font
     - core/jquery
     - core/drupal
     # Admin has small and extra small variation for most control elements
@@ -120,7 +118,7 @@ admin.jquery.ui:
   version: VERSION
   css:
     component:
-      css/components/jquery.ui/theme.css: { weight: -1 }
+      css/components/jquery.ui/theme.css: {}
 
 admin.drupal.dialog:
   version: VERSION
@@ -194,12 +192,12 @@ system.admin:
   version: VERSION
   css:
     component:
-      css/components/system-admin--admin-list.css: { weight: -10 }
-      css/components/system-admin--links.css: { weight: -10 }
-      css/components/system-admin--modules.css: { weight: -10 }
-      css/components/system-admin--panel.css: { weight: -10 }
+      css/components/system-admin--admin-list.css: {}
+      css/components/system-admin--links.css: {}
+      css/components/system-admin--modules.css: {}
+      css/components/system-admin--panel.css: {}
     layout:
-      css/layout/system-admin--layout.css: { weight: -10 }
+      css/layout/system-admin--layout.css: {}
   dependencies:
     - default_admin/card
 
@@ -311,7 +309,7 @@ media_library:
       css/components/media-library-item.css: {}
       css/components/media-library-vertical-tabs.css: {}
   js:
-    js/media-library.ui.js: { weight: -1 }
+    js/media-library.ui.js: {}
   dependencies:
     - core/drupal
     - core/jquery
@@ -352,7 +350,7 @@ tableselect:
 init:
   header: true
   js:
-    migration/js/init.js: { minified: false, preprocess: false, weight: -99 }
+    migration/js/init.js: { minified: false, preprocess: false }
   dependencies:
     - core/drupalSettings
 
@@ -399,6 +397,8 @@ description_toggle:
       css/components/description-toggle.css: { }
   js:
     migration/js/description_toggle.js: { minified: false }
+  dependencies:
+    - core/drupal
 
 escape_admin:
   js:
@@ -406,18 +406,11 @@ escape_admin:
   dependencies:
     - core/once
 
-# Custom CSS
-
-admin_custom_css:
-  css:
-    theme:
-      public://admin-custom.css: { preprocess: false, minified: false, weight: 50 }
-
 # Libs
 
 scroll_sync:
   js:
-    migration/js/scroll_sync.js: { minified: true, weight: -1 }
+    migration/js/scroll_sync.js: { minified: true }
 
 # Overrides
 

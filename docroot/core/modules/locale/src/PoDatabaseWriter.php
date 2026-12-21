@@ -22,7 +22,8 @@ class PoDatabaseWriter implements PoWriterInterface {
    *   - customized: boolean indicating that customized strings should be
    *     overwritten.
    * - customized: the strings being imported should be saved as customized.
-   *     One of LOCALE_CUSTOMIZED or LOCALE_NOT_CUSTOMIZED.
+   *     One of LocaleDefaultOptions::CUSTOMIZED or
+   *     LocaleDefaultOptions::NOT_CUSTOMIZED.
    *
    * @var array
    */
@@ -118,7 +119,8 @@ class PoDatabaseWriter implements PoWriterInterface {
    *     - customized: Boolean indicating that customized strings should be
    *       overwritten.
    *   - customized: The strings being imported should be saved as customized.
-   *     One of LOCALE_CUSTOMIZED or LOCALE_NOT_CUSTOMIZED.
+   *     One of LocaleDefaultOptions::CUSTOMIZED or
+   *     LocaleDefaultOptions::NOT_CUSTOMIZED.
    */
   public function setOptions(array $options) {
     if (!isset($options['overwrite_options'])) {
@@ -129,7 +131,7 @@ class PoDatabaseWriter implements PoWriterInterface {
       'customized' => FALSE,
     ];
     $options += [
-      'customized' => LOCALE_NOT_CUSTOMIZED,
+      'customized' => LocaleDefaultOptions::NOT_CUSTOMIZED,
     ];
     $this->options = $options;
   }
@@ -158,7 +160,6 @@ class PoDatabaseWriter implements PoWriterInterface {
    */
   public function setHeader(PoHeader $header) {
     $this->header = $header;
-    $locale_plurals = \Drupal::state()->get('locale.translation.plurals', []);
 
     // Check for options.
     $options = $this->getOptions();
@@ -173,12 +174,13 @@ class PoDatabaseWriter implements PoWriterInterface {
       throw new \Exception('Langcode should be set before assigning a PoHeader.');
     }
 
-    if (array_sum($overwrite_options) || empty($locale_plurals[$langcode]['plurals'])) {
+    $plural_formula = \Drupal::service(PluralFormulaInterface::class);
+    if (array_sum($overwrite_options) || !$plural_formula->getFormula($langcode)) {
       // Get and store the plural formula if available.
       $plural = $header->getPluralForms();
       if (isset($plural) && $p = $header->parsePluralForms($plural)) {
         [$nplurals, $formula] = $p;
-        \Drupal::service('locale.plural.formula')->setPluralFormula($langcode, $nplurals, $formula);
+        $plural_formula->setPluralFormula($langcode, $nplurals, $formula);
       }
     }
   }
@@ -241,7 +243,7 @@ class PoDatabaseWriter implements PoWriterInterface {
 
     if (!empty($translation)) {
       // Skip this string unless it passes a check for dangerous code.
-      if (!locale_string_is_safe($translation)) {
+      if (!LocaleXss::stringIsSafe($translation)) {
         \Drupal::logger('locale')->error('Import of string "%string" was skipped because of disallowed or malformed HTML.', ['%string' => $translation]);
         $this->report['skips']++;
         return 0;

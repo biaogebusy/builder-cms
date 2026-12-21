@@ -36,7 +36,7 @@ class UserBatchActionTest extends BrowserTestBase {
    * Tests user admin batch.
    */
   public function testUserAction(): void {
-    $themes = ['stark', 'olivero', 'claro'];
+    $themes = ['stark', 'default_admin'];
     $this->container->get('theme_installer')->install($themes);
 
     $this->drupalLogin($this->createUser(['administer users']));
@@ -49,7 +49,7 @@ class UserBatchActionTest extends BrowserTestBase {
         'action' => 'user_batch_action_test_action',
       ];
       $this->submitForm($edit, 'Apply');
-      $this->assertSession()->pageTextContains('One item has been processed.');
+      $this->assertSession()->pageTextContains('1 item has been processed.');
       $this->assertSession()->pageTextContains($theme . ' theme used');
     }
   }

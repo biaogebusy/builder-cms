@@ -11,7 +11,6 @@
  */
 
 /* cspell:ignore xxxs */
-
 :root {
   --drupal-displace-offset-top: 4rem;
   --admin-toolbar-top-bar-height: 4rem;
@@ -168,4 +167,8 @@ body:has(.admin--navigation-top-bar .sticky-form-actions) :where(#default_admin_
 
 :where(.edit-form) .sticky-form-actions [data-drupal-selector="edit-delete"] {
   display: none;
+}
+
+#block-default-admin-page-title {
+  margin-block: var(--admin-space-l) var(--admin-space-xs);
 }

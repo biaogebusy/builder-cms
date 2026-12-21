@@ -6,6 +6,7 @@ namespace Drupal\locale;
 
 use Drupal\Component\Datetime\TimeInterface;
 use Drupal\Core\Batch\BatchBuilder;
+use Drupal\Core\Config\ConfigFactoryInterface;
 use Drupal\Core\Extension\ModuleHandlerInterface;
 use Drupal\Core\Messenger\MessengerInterface;
 use Drupal\Core\Session\AccountProxyInterface;
@@ -13,6 +14,8 @@ use Drupal\Core\State\StateInterface;
 use Drupal\Core\StringTranslation\StringTranslationTrait;
 use Drupal\Core\StringTranslation\TranslationInterface;
 use Drupal\Core\Url;
+use Drupal\locale\Model\SourceType;
+use Drupal\locale\Model\TranslationUpdateMode;
 
 /**
  * Provide Locale Project Checker helper methods.
@@ -31,7 +34,18 @@ class LocaleProjectChecker {
     protected readonly ModuleHandlerInterface $moduleHandler,
     protected readonly TranslationInterface $translationManager,
     protected readonly AccountProxyInterface $currentUser,
-  ) {}
+    protected ?ConfigFactoryInterface $configFactory = NULL,
+    protected ?LocaleLanguages $localeLanguages = NULL,
+  ) {
+    if ($this->configFactory === NULL) {
+      @trigger_error('Calling ' . __METHOD__ . '() without the $configFactory argument is deprecated in drupal:11.5.0 and it will be required in drupal:12.0.0. See https://www.drupal.org/project/drupal/issues/3616293', E_USER_DEPRECATED);
+      $this->configFactory = \Drupal::service(ConfigFactoryInterface::class);
+    }
+    if ($this->localeLanguages === NULL) {
+      @trigger_error('Calling ' . __METHOD__ . '() without the $localeLanguages argument is deprecated in drupal:11.5.0 and it will be required in drupal:12.0.0. See https://www.drupal.org/project/drupal/issues/3616293', E_USER_DEPRECATED);
+      $this->localeLanguages = \Drupal::service(LocaleLanguages::class);
+    }
+  }
 
   /**
    * Check for the latest release of project translations.
@@ -42,7 +56,7 @@ class LocaleProjectChecker {
    *   Array of language codes. Defaults to all translatable languages.
    */
   public function checkProjects(array $projects, array $langcodes = []): void {
-    if (locale_translation_use_remote_source()) {
+    if ($this->configFactory->get('locale.settings')->get('translation.use_source') == TranslationUpdateMode::RemoteAndLocal->value) {
       // Retrieve the status of both remote and local translation sources by
       // using a batch process.
       $this->triggerBatch($projects, $langcodes);
@@ -74,7 +88,7 @@ class LocaleProjectChecker {
    *   Array of language codes. Defaults to all translatable languages.
    */
   public function checkLocalProjects(array $projects, array $langcodes = []): void {
-    $langcodes = $langcodes ?: array_keys(locale_translatable_language_list());
+    $langcodes = $langcodes ?: array_keys($this->localeLanguages->getTranslatableLanguages());
 
     // For each project and each language we check if a local po file is
     // available. When found the source object is updated with the appropriate
@@ -84,7 +98,7 @@ class LocaleProjectChecker {
         $source = $this->localeSource->loadSource($project, $langcode);
         $file = $this->localeSource->sourceCheckFile($source);
         if ($file) {
-          $this->localeSource->saveSource($project, $langcode, LOCALE_TRANSLATION_LOCAL, $file);
+          $this->localeSource->saveSource($project, $langcode, SourceType::Local->value, $file);
         }
       }
     }
@@ -105,7 +119,7 @@ class LocaleProjectChecker {
    *   Array of language codes. Defaults to all translatable languages.
    */
   public function triggerBatch(array $projects, array $langcodes = []): void {
-    $langcodes = $langcodes ?: array_keys(locale_translatable_language_list());
+    $langcodes = $langcodes ?: array_keys($this->localeLanguages->getTranslatableLanguages());
     $options = LocaleDefaultOptions::updateOptions();
 
     $operations = $this->localeFetch->getStatusOperations($projects, $langcodes, $options);
@@ -136,17 +150,17 @@ class LocaleProjectChecker {
     if ($success) {
       if (isset($results['failed_files'])) {
         if ($this->moduleHandler->moduleExists('dblog') && $this->currentUser->hasPermission('access site reports')) {
-          $message = $this->translationManager->formatPlural(count($results['failed_files']), 'One translation file could not be checked. <a href=":url">See the log</a> for details.', '@count translation files could not be checked. <a href=":url">See the log</a> for details.', [':url' => Url::fromRoute('dblog.overview')->toString()]);
+          $message = $this->translationManager->formatPlural(count($results['failed_files']), '@count translation file could not be checked. <a href=":url">See the log</a> for details.', '@count translation files could not be checked. <a href=":url">See the log</a> for details.', [':url' => Url::fromRoute('dblog.overview')->toString()]);
         }
         else {
-          $message = $this->translationManager->formatPlural(count($results['failed_files']), 'One translation files could not be checked. See the log for details.', '@count translation files could not be checked. See the log for details.');
+          $message = $this->translationManager->formatPlural(count($results['failed_files']), '@count translation file could not be checked. See the log for details.', '@count translation files could not be checked. See the log for details.');
         }
         $this->messenger->addError($message);
       }
       if (isset($results['files'])) {
         $this->messenger->addStatus($this->translationManager->formatPlural(
           count($results['files']),
-          'Checked available interface translation updates for one project.',
+          'Checked available interface translation updates for @count project.',
           'Checked available interface translation updates for @count projects.'
         ));
       }

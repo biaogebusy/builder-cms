@@ -195,6 +195,10 @@ class ClassMetadata extends GenericMetadata implements ClassMetadataInterface
                     continue;
                 }
 
+                if (\PHP_VERSION_ID >= 80400 && $property->isVirtual() && !$property->hasHook(\PropertyHookType::Get)) {
+                    continue;
+                }
+
                 if ($this->canCascade($property->getType())) {
                     $this->addPropertyConstraint($property->getName(), new Valid());
                 }
@@ -329,7 +333,7 @@ class ClassMetadata extends GenericMetadata implements ClassMetadataInterface
      */
     public function mergeConstraints(self $source): void
     {
-        if ($source->isGroupSequenceProvider()) {
+        if (!$this->isGroupSequenceProvider() && $source->isGroupSequenceProvider()) {
             $this->setGroupProvider($source->getGroupProvider());
             $this->setGroupSequenceProvider(true);
         }

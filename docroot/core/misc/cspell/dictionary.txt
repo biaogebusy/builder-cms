@@ -123,6 +123,7 @@ defgroup
 delayable
 deletedline
 delsp
+demi
 denormalizable
 denormalizer
 denormalizers
@@ -146,6 +147,7 @@ dragtable
 drillable
 dropbutton
 dropbuttons
+dtcg
 editables
 egulias
 elbonia
@@ -181,6 +183,7 @@ fieldgroups
 fieldnames
 fieldsets
 filemime
+finalizer
 findwith
 flipfit
 foat
@@ -191,6 +194,7 @@ fodt
 fouc
 fourcol
 francais
+franken
 français
 fraîche
 frontpage
@@ -228,6 +232,7 @@ introspectable
 invalidators
 invokable
 isam
+iterability
 javascripts
 jessebeach
 jqueryui
@@ -502,6 +507,8 @@ translatables
 trayblock
 trgm
 truecolor
+twigcs
+twigcsfixercache
 twistie
 twocol
 ufffd
@@ -534,6 +541,7 @@ userinfo
 versionable
 vfsstream
 viewports
+vincentlanglet
 warmable
 wcag
 webcal

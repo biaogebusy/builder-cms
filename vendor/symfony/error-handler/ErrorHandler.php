@@ -93,6 +93,7 @@ class ErrorHandler
 
     private bool $isRecursive = false;
     private bool $isRoot = false;
+    private bool $customExceptionHandlerCalled = false;
     /** @var callable|null */
     private $exceptionHandler;
     private ?BufferingLogger $bootstrappingLogger = null;
@@ -482,7 +483,8 @@ class ErrorHandler
             try {
                 $this->isRecursive = true;
                 $level = ($type & $level) ? $this->loggers[$type][1] : LogLevel::DEBUG;
-                $this->loggers[$type][0]->log($level, $logMessage, $errorAsException ? ['exception' => $errorAsException] : []);
+                // a "{exception}" in the message of the error must not expand to the context below
+                $this->loggers[$type][0]->log($level, str_replace('{exception}', '{ exception }', $logMessage), $errorAsException ? ['exception' => $errorAsException] : []);
             } finally {
                 $this->isRecursive = false;
             }
@@ -525,9 +527,29 @@ class ErrorHandler
             }
 
             try {
-                $this->loggers[$type][0]->log($this->loggers[$type][1], $message, ['exception' => $exception]);
+                // a "{exception}" in the message of the exception must not expand to the context below
+                $this->loggers[$type][0]->log($this->loggers[$type][1], str_replace('{exception}', '{ exception }', $message), ['exception' => $exception]);
             } catch (\Throwable $handlerException) {
                 $loggerFailed = true;
+            }
+        } elseif ([$this, 'renderException'] === $this->exceptionHandler && !$this->customExceptionHandlerCalled && !isset($this->loggers[$type][0]) && !$exception instanceof FatalError && (error_reporting() & \E_ERROR) && filter_var(\ini_get('log_errors'), \FILTER_VALIDATE_BOOL)) {
+            // renderException() replaces PHP's native handler, so log the exception like PHP does. PHP already logged fatal errors.
+            // In CLI, PHP logs to STDERR when error_log is empty, and renderException() already displays the exception.
+            // PHP logs this line with the error priority. error_log() uses the notice one, except with the SAPI logger.
+            if (($errorLog = \ini_get('error_log')) || !\in_array(\PHP_SAPI, ['cli', 'phpdbg', 'embed'], true)) {
+                try {
+                    $message = \sprintf("PHP Fatal error:  Uncaught %s\n  thrown in %s on line %d", $this->parseAnonymousClass((string) $exception), $exception->getFile(), $exception->getLine());
+
+                    if ('syslog' === $errorLog && \function_exists('openlog') && \function_exists('syslog')) {
+                        $facility = \ini_get('syslog.facility');
+                        $facility = 'security' === $facility ? 'LOG_AUTH' : (str_starts_with($facility, 'LOG_') ? $facility : 'LOG_'.strtoupper($facility));
+                        openlog(\ini_get('syslog.ident'), 0, \defined($facility) ? \constant($facility) : \LOG_USER);
+                        syslog(\LOG_ERR, $message);
+                    } else {
+                        error_log($message, $errorLog ? 0 : 4);
+                    }
+                } catch (\Throwable) {
+                }
             }
         }
 
@@ -538,6 +560,9 @@ class ErrorHandler
 
         if (null === $exceptionHandler || $exceptionHandler === $this->exceptionHandler) {
             $this->exceptionHandler = null;
+        } else {
+            // renderException() is now the fallback of a custom handler, which is in charge of logging
+            $this->customExceptionHandlerCalled = true;
         }
 
         try {
@@ -666,8 +691,10 @@ class ErrorHandler
         if (!headers_sent()) {
             http_response_code($exception->getStatusCode());
 
-            foreach ($exception->getHeaders() as $name => $value) {
-                header($name.': '.$value, false);
+            foreach ($exception->getHeaders() as $name => $values) {
+                foreach ((array) $values as $value) {
+                    header($name.': '.$value, false);
+                }
             }
         }
 

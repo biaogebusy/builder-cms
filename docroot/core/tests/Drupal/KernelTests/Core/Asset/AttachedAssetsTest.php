@@ -188,10 +188,12 @@ class AttachedAssetsTest extends KernelTestBase {
     [$header_js, $footer_js] = $this->assetResolver->getJsAssets($assets, TRUE, \Drupal::languageManager()->getCurrentLanguage());
     $this->assertEquals([], \Drupal::service('asset.js.collection_renderer')->render($header_js), 'There are 0 JavaScript assets in the header.');
     $rendered_footer_js = \Drupal::service('asset.js.collection_renderer')->render($footer_js);
-    $this->assertCount(3, $rendered_footer_js, 'There are 3 JavaScript assets in the footer.');
-    $this->assertEquals('drupal-settings-json', $rendered_footer_js[0]['#attributes']['data-drupal-selector'], 'The first of the two JavaScript assets in the footer has drupal settings.');
-    $this->assertStringContainsString('jquery.min.js', $rendered_footer_js[1]['#attributes']['src'], 'The second of the two JavaScript assets in the footer is jquery.min.js.');
-    $this->assertStringStartsWith(base_path(), $rendered_footer_js[2]['#attributes']['src'], 'The third of the two JavaScript assets in the footer has the sole aggregated JavaScript asset.');
+    $this->assertCount(5, $rendered_footer_js, 'There are 5 JavaScript assets in the footer.');
+    $this->assertEquals('drupal-settings-json', $rendered_footer_js[0]['#attributes']['data-drupal-selector'], 'The first of the five JavaScript assets in the footer has drupal settings.');
+    $this->assertStringContainsString('jquery.min.js', $rendered_footer_js[1]['#attributes']['src'], 'The second of the five JavaScript assets in the footer is jquery.min.js.');
+    $this->assertStringContainsString('once.min.js', $rendered_footer_js[2]['#attributes']['src'], 'The third of the five JavaScript assets in the footer is once.min.js.');
+    $this->assertStringStartsWith(base_path(), $rendered_footer_js[3]['#attributes']['src'], 'The fourth of the five JavaScript assets in the footer has an aggregated JavaScript asset.');
+    $this->assertStringStartsWith(base_path(), $rendered_footer_js[4]['#attributes']['src']);
   }
 
   /**
@@ -276,102 +278,31 @@ class AttachedAssetsTest extends KernelTestBase {
   }
 
   /**
-   * Tests JavaScript and CSS asset ordering.
+   * Tests using 'before' in library definition.
    */
-  public function testRenderOrder(): void {
-    $build['#attached']['library'][] = 'common_test/order';
+  public function testLibraryBefore(): void {
+    $build['#attached']['library'][] = 'common_test/main';
+    $build['#attached']['library'][] = 'common_test/before_main';
     $assets = AttachedAssets::createFromRenderArray($build);
 
-    // Construct the expected result from the regex.
-    $expected_order_js = [
-      "-8_1",
-      "-8_2",
-      "-8_3",
-      "-8_4",
-      // The external script.
-      "-5_1",
-      "-3_1",
-      "-3_2",
-      "0_1",
-      "0_2",
-      "0_3",
-    ];
-
-    // Retrieve the rendered JavaScript and test against the regex.
-    $js = $this->assetResolver->getJsAssets($assets, FALSE, \Drupal::languageManager()->getCurrentLanguage())[1];
+    $js = $this->assetResolver->getJsAssets($assets, FALSE)[1];
     $js_render_array = \Drupal::service('asset.js.collection_renderer')->render($js);
     $rendered_js = (string) $this->renderer->renderInIsolation($js_render_array);
-    $matches = [];
-    if (preg_match_all('/weight_([-0-9]+_[0-9]+)/', $rendered_js, $matches)) {
-      $result = $matches[1];
-    }
-    else {
-      $result = [];
-    }
-    $this->assertSame($expected_order_js, $result, 'JavaScript is added in the expected weight order.');
-
-    // Construct the expected result from the regex.
-    $expected_order_css = [
-      // Base.
-      'base_weight_-101_1',
-      'base_weight_-8_1',
-      'layout_weight_-101_1',
-      'base_weight_0_1',
-      'base_weight_0_2',
-      // Layout.
-      'layout_weight_-8_1',
-      'component_weight_-101_1',
-      'layout_weight_0_1',
-      'layout_weight_0_2',
-      // Component.
-      'component_weight_-8_1',
-      'state_weight_-101_1',
-      'component_weight_0_1',
-      'component_weight_0_2',
-      // State.
-      'state_weight_-8_1',
-      'theme_weight_-101_1',
-      'state_weight_0_1',
-      'state_weight_0_2',
-      // Theme.
-      'theme_weight_-8_1',
-      'theme_weight_0_1',
-      'theme_weight_0_2',
-    ];
-
-    // Retrieve the rendered CSS and test against the regex.
-    $css = $this->assetResolver->getCssAssets($assets, FALSE, \Drupal::languageManager()->getCurrentLanguage());
-    $css_render_array = \Drupal::service('asset.css.collection_renderer')->render($css);
-    $rendered_css = (string) $this->renderer->renderInIsolation($css_render_array);
-    $matches = [];
-    if (preg_match_all('/([a-z]+)_weight_([-0-9]+_[0-9]+)/', $rendered_css, $matches)) {
-      $result = $matches[0];
-    }
-    else {
-      $result = [];
-    }
-    $this->assertSame($expected_order_css, $result, 'CSS is added in the expected weight order.');
+    $this->assertLessThan(strpos($rendered_js, 'common_test/main.js'), strpos($rendered_js, 'common_test/before_main.js'));
   }
 
   /**
-   * Tests rendering the JavaScript with a file's weight above jQuery's.
+   * Tests using 'after' in library definition.
    */
-  public function testRenderDifferentWeight(): void {
-    // If a library contains assets A and B, and A is listed first, then B can
-    // still make itself appear first by defining a lower weight.
-    $build['#attached']['library'][] = 'core/jquery';
-    $build['#attached']['library'][] = 'common_test/weight';
+  public function testLibraryAfter(): void {
+    $build['#attached']['library'][] = 'common_test/after_main';
+    $build['#attached']['library'][] = 'common_test/main';
     $assets = AttachedAssets::createFromRenderArray($build);
 
-    $js = $this->assetResolver->getJsAssets($assets, FALSE, \Drupal::languageManager()->getCurrentLanguage())[1];
+    $js = $this->assetResolver->getJsAssets($assets, FALSE)[1];
     $js_render_array = \Drupal::service('asset.js.collection_renderer')->render($js);
     $rendered_js = (string) $this->renderer->renderInIsolation($js_render_array);
-    // Verify that lighter CSS assets are rendered first.
-    $this->assertLessThan(strpos($rendered_js, 'first.js'), strpos($rendered_js, 'lighter.css'));
-    // Verify that lighter JavaScript assets are rendered first.
-    $this->assertLessThan(strpos($rendered_js, 'first.js'), strpos($rendered_js, 'lighter.js'));
-    // Verify that a JavaScript file is rendered before jQuery.
-    $this->assertLessThan(strpos($rendered_js, 'core/assets/vendor/jquery/jquery.min.js'), strpos($rendered_js, 'before-jquery.js'));
+    $this->assertGreaterThan(strpos($rendered_js, 'common_test/main.js'), strpos($rendered_js, 'common_test/after_main.js'));
   }
 
   /**

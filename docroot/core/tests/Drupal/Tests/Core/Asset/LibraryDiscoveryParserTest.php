@@ -270,7 +270,7 @@ class LibraryDiscoveryParserTest extends UnitTestCase {
       ->willReturn($path);
 
     $this->expectException(IncompleteLibraryDefinitionException::class);
-    $this->expectExceptionMessage("Incomplete library definition for definition 'example' in extension 'example_module_missing_information'");
+    $this->expectExceptionMessageIs("Incomplete library definition for definition 'example' in extension 'example_module_missing_information'");
     $this->libraryDiscoveryParser->buildByExtension('example_module_missing_information');
   }
 
@@ -331,47 +331,6 @@ class LibraryDiscoveryParserTest extends UnitTestCase {
     $this->assertEquals('http://example.com/css/example_external.css', $library['css'][0]['data']);
     $this->assertEquals('http://example.com/example_external.js', $library['js'][0]['data']);
     $this->assertEquals('3.14', $library['version']);
-  }
-
-  /**
-   * Ensures that CSS weights are taken into account properly.
-   *
-   * @legacy-covers ::buildByExtension
-   */
-  public function testDefaultCssWeights(): void {
-    $this->moduleHandler->expects($this->atLeastOnce())
-      ->method('moduleExists')
-      ->with('css_weights')
-      ->willReturn(TRUE);
-
-    $path = __DIR__ . '/library_test_files';
-    $path = substr($path, strlen($this->root) + 1);
-    $this->extensionPathResolver->expects($this->atLeastOnce())
-      ->method('getPath')
-      ->with('module', 'css_weights')
-      ->willReturn($path);
-
-    $libraries = $this->libraryDiscoveryParser->buildByExtension('css_weights');
-    $library = $libraries['example'];
-    $css = $library['css'];
-    $this->assertCount(10, $css);
-
-    // The following default weights are tested:
-    // - CSS_BASE: -200
-    // - CSS_LAYOUT: -100
-    // - CSS_COMPONENT: 0
-    // - CSS_STATE: 100
-    // - CSS_THEME: 200
-    $this->assertEquals(200, $css[0]['weight']);
-    $this->assertEquals(200 + 29, $css[1]['weight']);
-    $this->assertEquals(-200, $css[2]['weight']);
-    $this->assertEquals(-200 + 97, $css[3]['weight']);
-    $this->assertEquals(-100, $css[4]['weight']);
-    $this->assertEquals(-100 + 92, $css[5]['weight']);
-    $this->assertEquals(0, $css[6]['weight']);
-    $this->assertEquals(45, $css[7]['weight']);
-    $this->assertEquals(100, $css[8]['weight']);
-    $this->assertEquals(100 + 8, $css[9]['weight']);
   }
 
   /**
@@ -538,7 +497,7 @@ class LibraryDiscoveryParserTest extends UnitTestCase {
       ->willReturn($path);
 
     $this->expectException(LibraryDefinitionMissingLicenseException::class);
-    $this->expectExceptionMessage("Missing license information in library definition for definition 'no-license-info-but-remote' extension 'licenses_missing_information': it has a remote, but no license.");
+    $this->expectExceptionMessageIs("Missing license information in library definition for definition 'no-license-info-but-remote' extension 'licenses_missing_information': it has a remote, but no license.");
     $this->libraryDiscoveryParser->buildByExtension('licenses_missing_information');
   }
 
@@ -755,7 +714,7 @@ class LibraryDiscoveryParserTest extends UnitTestCase {
       ->willReturn($path);
 
     $this->expectException(\AssertionError::class);
-    $this->expectExceptionMessage($exception_message);
+    $this->expectExceptionMessageIs($exception_message);
     $this->libraryDiscoveryParser->buildByExtension($extension);
   }
 
@@ -766,7 +725,7 @@ class LibraryDiscoveryParserTest extends UnitTestCase {
     return [
       'css_bad_category' => [
         'css_bad_category',
-        'See https://www.drupal.org/node/2274843.',
+        'Invalid CSS category: bad_category. See https://www.drupal.org/node/2274843.',
       ],
       'Improper CSS nesting' => [
         'css_bad_nesting',
@@ -775,6 +734,10 @@ class LibraryDiscoveryParserTest extends UnitTestCase {
       'Improper CSS nesting array' => [
         'css_bad_nesting_array',
         'CSS files should be specified as key/value pairs, where the values are configuration options. See https://www.drupal.org/node/2274843.',
+      ],
+      'Missing CSS options' => [
+        'css_missing_options',
+        'CSS file options must be an array. Use {} when no options are needed. See https://www.drupal.org/node/2274843.',
       ],
     ];
   }

@@ -6,6 +6,8 @@ namespace Drupal\xinshi_api;
 
 use Drupal\Core\DependencyInjection\ContainerBuilder;
 use Drupal\Core\DependencyInjection\ServiceProviderBase;
+use Drupal\Core\Logger\LoggerChannelFactory;
+use Drupal\xinshi_api\Logger\RedactingLoggerChannelFactory;
 use Drupal\xinshi_api\Access\OAuthPermissionCachePolicy;
 use Drupal\xinshi_api\Access\OAuthAccessPolicyProcessor;
 use Drupal\xinshi_api\Access\OAuthUserRolesAccessPolicy;
@@ -20,7 +22,7 @@ use Drupal\simple_oauth\Cache\Oauth2ScopeCacheContext;
 use Symfony\Component\DependencyInjection\Reference;
 
 /**
- * Registers permission cache isolation when Simple OAuth is enabled.
+ * Registers request-log redaction and optional OAuth permission cache isolation.
  */
 final class XinshiApiServiceProvider extends ServiceProviderBase {
 
@@ -28,6 +30,10 @@ final class XinshiApiServiceProvider extends ServiceProviderBase {
    * {@inheritdoc}
    */
   public function alter(ContainerBuilder $container): void {
+    if ($container->hasDefinition('logger.factory')
+      && $container->getDefinition('logger.factory')->getClass() === LoggerChannelFactory::class) {
+      $container->getDefinition('logger.factory')->setClass(RedactingLoggerChannelFactory::class);
+    }
     if (!$container->hasDefinition('access_policy.simple_oauth')) {
       return;
     }

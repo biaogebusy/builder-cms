@@ -14,7 +14,6 @@
 
 /* Intentionally flip the background and foreground colors to provide visual
    differentiation while maintaining contrast. */
-
 .skip-link {
   z-index: 503;
   top: 0;
@@ -28,5 +27,9 @@
 
   &.visually-hidden.focusable:focus {
     position: absolute !important;
+    inset-block-start: calc(var(--outline-size) + var(--outline-offset));
+    inset-inline-start: calc(var(--outline-size) + var(--outline-offset));
+    outline: var(--focus-outline);
+    outline-offset: var(--outline-offset);
   }
 }
