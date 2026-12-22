@@ -80,6 +80,9 @@ final class HarnessSettings {
     'builder_comparison' => ['label' => '建站产品资料对照', 'tools' => [
       'read_builder_reference' => '提取建站产品搜索证据',
     ]],
+    'api_source' => ['label' => '组件接口数据源', 'tools' => [
+      'inspect_api_source' => '读取接口样例与字段',
+    ]],
   ];
 
   public static function toolNames(): array {
