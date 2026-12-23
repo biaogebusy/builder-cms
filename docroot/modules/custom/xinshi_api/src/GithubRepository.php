@@ -11,6 +11,7 @@ use Drupal\Core\Session\AnonymousUserSession;
 use Drupal\node\NodeInterface;
 use Drupal\path_alias\AliasManagerInterface;
 use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Psr7\FnStream;
 use GuzzleHttp\Psr7\Utils;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
@@ -57,23 +58,29 @@ final class GithubRepository {
       }
       $repository = $saved->data['repository'] ?? NULL;
       try {
-        $response = $this->http->request('GET', 'https://api.github.com/repos/' . $name, [
-          'headers' => ['Accept' => 'application/vnd.github+json', 'User-Agent' => 'Xinshi'],
-          'auth' => NULL, 'cookies' => FALSE, 'allow_redirects' => FALSE, 'http_errors' => FALSE,
-          'connect_timeout' => 2, 'timeout' => 5, 'read_timeout' => 2, 'stream' => TRUE,
-        ]);
-        $body = $response->getBody();
+        $buffer = Utils::streamFor('');
+        $sink = FnStream::decorate($buffer, ['write' => static function (string $bytes) use ($buffer): int {
+          if ($buffer->tell() + strlen($bytes) > self::MAX_BYTES) {
+            throw new \UnexpectedValueException('GitHub metadata response is too large.');
+          }
+          return $buffer->write($bytes);
+        }]);
+        $response = NULL;
         try {
+          $response = $this->http->request('GET', 'https://api.github.com/repos/' . $name, [
+            'headers' => ['Accept' => 'application/vnd.github+json', 'User-Agent' => 'Xinshi'],
+            'auth' => NULL, 'cookies' => FALSE, 'allow_redirects' => FALSE, 'http_errors' => FALSE,
+            'connect_timeout' => 2, 'timeout' => 5, 'stream' => FALSE, 'sink' => $sink,
+          ]);
           if ($response->getStatusCode() !== 200) {
             throw new \UnexpectedValueException('GitHub metadata request failed.');
           }
-          $json = Utils::copyToString($body, self::MAX_BYTES + 1);
+          $sink->rewind();
+          $json = Utils::copyToString($sink);
         }
         finally {
-          $body->close();
-        }
-        if (strlen($json) > self::MAX_BYTES) {
-          throw new \UnexpectedValueException('GitHub metadata response is too large.');
+          $response?->getBody()->close();
+          $sink->close();
         }
         $data = json_decode($json, TRUE, 32, JSON_THROW_ON_ERROR);
         if (!is_array($data) || ($data['private'] ?? TRUE) !== FALSE

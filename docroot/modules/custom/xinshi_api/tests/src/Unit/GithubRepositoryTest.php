@@ -23,6 +23,8 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Drupal\Core\DependencyInjection\ContainerBuilder;
+use Drupal\Core\DependencyInjection\YamlFileLoader;
 
 /** Tests shared public star counts without any provider credentials. */
 final class GithubRepositoryTest extends TestCase {
@@ -33,6 +35,7 @@ final class GithubRepositoryTest extends TestCase {
   private MockHandler $responses;
   private Client $http;
   private array $history = [];
+  private array $transfers = [];
   private int $now = 1000;
   private bool $available = TRUE;
   private AliasManagerInterface $aliases;
@@ -99,7 +102,7 @@ final class GithubRepositoryTest extends TestCase {
     $this->assertFalse($options['allow_redirects']);
     $this->assertFalse($options['cookies']);
     $this->assertSame(5, $options['timeout']);
-    $this->assertSame(2, $options['read_timeout']);
+    $this->assertFalse($options['stream']);
   }
 
   public function testDifferentReadersShareCaseInsensitiveCacheAndRefreshAfterOneDay(): void {
@@ -157,6 +160,125 @@ final class GithubRepositoryTest extends TestCase {
     $this->assertCount(0, $this->history);
   }
 
+  #[DataProvider('slowResponses')]
+  public function testTotalDeadlineBoundsHeadersAndSlowBodyAndReleasesResources(string $mode, bool $saved): void {
+    $this->lock->expects($this->exactly($saved ? 2 : 1))->method('release');
+    if ($saved) {
+      $this->responses->append($this->response(42));
+      $this->reader()->get('acme', 'repo');
+      $this->now += 86400;
+    }
+    $this->withHttpServer($mode, function (GithubRepository $reader): void {
+      $started = hrtime(TRUE);
+      $result = $reader->get('acme', 'repo');
+      $elapsed = (hrtime(TRUE) - $started) / 1e9;
+      $this->assertGreaterThanOrEqual(4.5, $elapsed);
+      $this->assertLessThan(6.5, $elapsed, 'The complete HTTP exchange must stop at the five-second deadline.');
+      $last = $this->history[array_key_last($this->history)];
+      $this->assertSame(28, $last['error']->getHandlerContext()['errno']);
+      $this->assertFalse($last['options']['sink']->isWritable());
+      $this->assertSame($this->cache->get('xinshi_api:github:acme/repo')->data['repository'], $result);
+      $this->assertSame($result, $reader->get('acme', 'repo'));
+    });
+    $this->assertSame($saved ? 42 : NULL,
+      $this->cache->get('xinshi_api:github:acme/repo')->data['repository']['stargazers_count'] ?? NULL);
+    $this->assertCount($saved ? 2 : 1, $this->history);
+  }
+
+  public static function slowResponses(): array {
+    return [['body', FALSE], ['body', TRUE], ['headers', FALSE], ['headers', TRUE]];
+  }
+
+  #[DataProvider('largeResponses')]
+  public function testOversizedDownloadsPreserveTheLastCountAndCloseTheSink(string $mode): void {
+    $this->lock->expects($this->exactly(2))->method('release');
+    $this->responses->append($this->response(42));
+    $this->reader()->get('acme', 'repo');
+    $this->now += 86400;
+    $this->withHttpServer($mode, function (GithubRepository $reader): void {
+      $this->assertSame(42, $reader->get('acme', 'repo')['stargazers_count']);
+      $this->assertFalse($this->transfers[0]['sink']->isWritable());
+      $this->assertSame(42, $reader->get('acme', 'repo')['stargazers_count']);
+    });
+    $this->assertCount(1, $this->transfers);
+  }
+
+  public static function largeResponses(): array {
+    return [['large'], ['gzip']];
+  }
+
+  public function testSuccessfulDownloadUsesTheBoundedSinkAndSharesTheCache(): void {
+    $this->lock->expects($this->once())->method('release');
+    $this->withHttpServer('success', function (GithubRepository $reader): void {
+      $expected = ['html_url' => 'https://github.com/acme/repo', 'stargazers_count' => 99];
+      $this->assertSame($expected, $reader->get('Acme', 'Repo'));
+      $this->assertSame($expected, $reader->get('acme', 'repo'));
+      $this->assertFalse($this->history[0]['options']['sink']->isWritable());
+    });
+    $this->assertCount(1, $this->history);
+  }
+
+  public function testDedicatedTransportDoesNotChangeTheSharedDrupalClient(): void {
+    $http = \Drupal\xinshi_api\GithubHttpClientFactory::create($this->http);
+    $this->assertNotSame($this->http->getConfig('handler'), $http->getConfig('handler'));
+    $options = $http->getConfig();
+    $options['handler'] = $this->http->getConfig('handler');
+    $this->assertSame($this->http->getConfig(), $options);
+    $this->responses->append($this->response(42));
+    $this->assertSame(200, $this->http->request('GET', 'https://api.github.com/repos/acme/repo')->getStatusCode());
+    $this->assertCount(1, $this->history);
+  }
+
+  /** Exercises the shipped service wiring over real loopback HTTP. */
+  private function withHttpServer(string $mode, callable $check): void {
+    $prefix = \Drupal\Component\FileCache\FileCacheFactory::getPrefix();
+    $socket = stream_socket_server('tcp://127.0.0.1:0');
+    $address = stream_socket_get_name($socket, FALSE);
+    fclose($socket);
+    $log = tempnam(sys_get_temp_dir(), 'xinshi-github-http-');
+    $server = proc_open([PHP_BINARY, '-S', $address, dirname(__DIR__, 2) . '/github-deadline-server.php'],
+      [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes);
+    $this->assertIsResource($server);
+    try {
+      $ready = FALSE;
+      for ($attempt = 0; $attempt < 100; $attempt++) {
+        $connection = @stream_socket_client('tcp://' . $address, $errno, $message, 0.05);
+        if ($connection) {
+          fclose($connection);
+          $ready = TRUE;
+          break;
+        }
+        usleep(10000);
+      }
+      $this->assertTrue($ready, 'The isolated loopback fixture must be ready.');
+      $handler = HandlerStack::create();
+      $handler->push(Middleware::mapRequest(static fn($request) => $request->withUri(
+        new \GuzzleHttp\Psr7\Uri('http://' . $address . '/?mode=' . $mode))));
+      $handler->push(function (callable $next): callable {
+        return function ($request, array $options) use ($next) {
+          $this->transfers[] = $options;
+          return $next($request, $options);
+        };
+      });
+      $handler->push(Middleware::history($this->history));
+      $container = new ContainerBuilder();
+      \Drupal\Component\FileCache\FileCacheFactory::setPrefix('xinshi-github-deadline-test');
+      (new YamlFileLoader($container))->load(dirname(__DIR__, 3) . '/xinshi_api.services.yml');
+      foreach (['http_client' => new Client(['handler' => $handler]), 'cache.data' => $this->cache,
+        'datetime.time' => $this->time, 'lock' => $this->lock, 'logger.channel.xinshi_api' => new NullLogger(),
+        'path_alias.manager' => $this->aliases, 'entity_type.manager' => $this->entities] as $id => $service) {
+        $container->set($id, $service);
+      }
+      $check($container->get('xinshi_api.github_repository'));
+    }
+    finally {
+      proc_terminate($server, 9);
+      proc_close($server);
+      unlink($log);
+      \Drupal\Component\FileCache\FileCacheFactory::setPrefix($prefix);
+    }
+  }
+
   #[DataProvider('invalidResponses')]
   public function testInvalidProviderResponsesNeverReplaceTheLastPublicCount(string $body, int $status): void {
     $this->responses->append($this->response(42), new Response($status, [], $body));
@@ -175,6 +297,8 @@ final class GithubRepositoryTest extends TestCase {
       'large body' => [str_repeat(' ', 65537), 200],
       'redirect' => ['', 301],
       'server failure' => ['', 500],
+      'unauthorized' => ['', 401],
+      'rate limit' => ['', 429],
     ];
   }
 
