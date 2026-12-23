@@ -9,6 +9,26 @@ function xinshi_editor_library_info_alter(&$libraries, $extension) {
   if ($extension == 'ace_editor') {
     $libraries['formatter']['js']['/libraries/ace-builds/src/ace.js']['preprocess'] = FALSE;
   }
+
+  // Drupal 11.5 orders libraries with a dependency graph. Some CKEditor 5
+  // plugin libraries do not declare a dependency on the CKEditor 5 DLL, so they
+  // load before CKEditor5 is available and break the editor initialization.
+  $ckeditor_libraries = [
+    'ckeditor5_plugin_pack' => ['drupal_powered_by'],
+    'ckeditor5_premium_features' => ['error-notifications'],
+  ];
+  if (isset($ckeditor_libraries[$extension])) {
+    foreach ($ckeditor_libraries[$extension] as $library_name) {
+      if (!isset($libraries[$library_name])) {
+        continue;
+      }
+      $dependencies = $libraries[$library_name]['dependencies'] ?? [];
+      if (!in_array('core/ckeditor5', $dependencies, TRUE)) {
+        $dependencies[] = 'core/ckeditor5';
+      }
+      $libraries[$library_name]['dependencies'] = $dependencies;
+    }
+  }
 }
 
 /**
